@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>クラシック2Dチェス</title>
+  <style>
+    :root {
+      --bg-cream: #f5efe6;
+      --panel-bg: #fbf7f0;
+      --wood-dark: #6b4423;
+      --wood-mid: #8c5a2b;
+      --sq-light: #e8d5b7;
+      --sq-dark: #b58863;
+      --text-main: #2f241d;
+      --text-sub: #6b5848;
+      --accent: #2f6f4e;
+      --border: #d6c3a5;
+      --select-gold: #d97706;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-cream);
+      color: var(--text-main);
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 14px 40px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .top-bar {
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: #efe5d5;
+      color: var(--text-main);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--wood-mid);
+      color: #fff;
+      border-color: var(--wood-dark);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    select, input, button {
+      font-family: inherit;
+    }
+
+    select, input {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 14px;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: #23553b;
+    }
+
+    .btn.danger {
+      background: #9b2c2c;
+      color: #fff;
+      border-color: #742a2a;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .online-box {
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .online-box.visible {
+      display: flex;
+    }
+
+    .online-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .room-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      background: #efe5d5;
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 6px;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 260px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 820px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .board-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .player-bar {
+      width: 100%;
+      max-width: 560px;
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .wood-frame {
+      background: linear-gradient(145deg, var(--wood-mid), var(--wood-dark));
+      padding: 12px;
+      border-radius: 12px;
+      box-shadow: 0 10px 24px rgba(47, 36, 29, 0.18);
+      width: 100%;
+      max-width: 560px;
+      aspect-ratio: 1 / 1;
+    }
+
+    .board {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      border: 2px solid var(--wood-dark);
+    }
+
+    .square {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      cursor: pointer;
+      font-size: clamp(28px, 6.4vw, 52px);
+      line-height: 1;
+      /* 光るエフェクトやアニメーションは一切なし */
+      filter: none;
+      transition: none;
+    }
+
+    .square.light {
+      background: var(--sq-light);
+    }
+
+    .square.dark {
+      background: var(--sq-dark);
+    }
+
+    /* 選択中の駒のマスだけオレンジゴールド色の内側枠線（発光なし） */
+    .square.selected {
+      box-shadow: inset 0 0 0 4px var(--select-gold);
+    }
+
+    .piece-white {
+      color: #fffdf7;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+    }
+
+    .piece-black {
+      color: #1f1916;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    .side-panel {
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .status-box {
+      font-size: 14px;
+      font-weight: 700;
+      padding: 10px;
+      border-radius: 8px;
+      background: #efe5d5;
+      color: var(--text-main);
+    }
+
+    .history {
+      height: 320px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      padding: 8px 10px;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .error-msg {
+      color: #9b2c2c;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+      width: 100%;
+      max-width: 360px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .promo-choices {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .promo-btn {
+      font-size: 36px;
+      width: 60px;
+      height: 60px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top-bar">
+      <div class="tabs">
+        <button class="tab-btn active" data-mode="ai">AI対戦</button>
+        <button class="tab-btn" data-mode="local">2人対戦</button>
+        <button class="tab-btn" data-mode="online">オンライン対戦</button>
+      </div>
+
+      <div class="controls">
+        <select id="difficultySelect" title="AI難易度">
+          <option value="easy">難易度: 初級</option>
+          <option value="medium" selected>難易度: 中級</option>
+        </select>
+        <button class="btn" id="undoBtn">待った</button>
+        <button class="btn primary" id="resetBtn">リセット</button>
+        <button class="btn danger" id="resignBtn" style="display:none;">降参</button>
+      </div>
+    </div>
+
+    <div class="online-box" id="onlineBox">
+      <div class="online-row">
+        <button class="btn primary" id="createRoomBtn">ルーム作成</button>
+        <input id="roomCodeInput" type="text" maxlength="6" placeholder="6文字コード" style="width:130px; text-transform:uppercase;" />
+        <button class="btn" id="joinRoomBtn">参加</button>
+        <button class="btn" id="copyCodeBtn" disabled>コピー</button>
+        <button class="btn" id="leaveRoomBtn" disabled>退出</button>
+      </div>
+      <div class="online-row">
+        <span>ルーム: <span class="room-code" id="roomCodeDisplay">------</span></span>
+        <span id="onlineStatusText">未接続</span>
+      </div>
+      <div class="error-msg" id="onlineError"></div>
+    </div>
+
+    <div class="main-grid">
+      <div class="board-area">
+        <div class="player-bar">
+          <span id="topPlayerLabel">AI（黒・後手）</span>
+          <span id="topTurnBadge"></span>
+        </div>
+
+        <div class="wood-frame">
+          <div class="board" id="board"></div>
+        </div>
+
+        <div class="player-bar">
+          <span id="bottomPlayerLabel">あなた（白・先手）</span>
+          <span id="bottomTurnBadge"></span>
+        </div>
+      </div>
+
+      <aside class="side-panel">
+        <div class="status-box" id="statusBox">白（先手）の番です</div>
+        <div>
+          <div style="font-size:13px; font-weight:700; margin-bottom:6px;">棋譜</div>
+          <div class="history" id="historyBox"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- プロモーションモーダル -->
+  <div class="modal-backdrop" id="promoModal">
+    <div class="modal">
+      <div style="font-weight:700; font-size:16px;">昇格する駒を選んでください</div>
+      <div class="promo-choices" id="promoChoices"></div>
+    </div>
+  </div>
+
+  <!-- ゲーム終了モーダル -->
+  <div class="modal-backdrop" id="gameOverModal">
+    <div class="modal">
+      <div id="gameOverTitle" style="font-weight:700; font-size:18px;">対局終了</div>
+      <div id="gameOverReason" style="font-size:14px; color:var(--text-sub);"></div>
+      <div style="display:flex; gap:10px; justify-content:center;">
+        <button class="btn primary" id="rematchBtn">再戦する</button>
+        <button class="btn" id="closeGameOverBtn">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const GLYPHS = {
+      w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙" },
+      b: { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" }
+    };
+
+    const PIECE_VALUE = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+    function createInitialState() {
+      const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      const back = ["r", "n", "b", "q", "k", "b", "n", "r"];
+      for (let c = 0; c < 8; c++) {
+        board[0][c] = { color: "b", type: back[c] };
+        board[1][c] = { color: "b", type: "p" };
+        board[6][c] = { color: "w", type: "p" };
+        board[7][c] = { color: "w", type: back[c] };
+      }
+      return {
+        board,
+        turn: "w",
+        castling: { wK: true, wQ: true, bK: true, bQ: true },
+        enPassant: null, // { r, c }
+        history: [],
+        gameOver: null // { winner, reason }
+      };
+    }
+
+    function cloneState(s) {
+      return {
+        board: s.board.map(row => row.map(p => (p ? { ...p } : null))),
+        turn: s.turn,
+        castling: { ...s.castling },
+        enPassant: s.enPassant ? { ...s.enPassant } : null,
+        history: [...s.history],
+        gameOver: s.gameOver ? { ...s.gameOver } : null
+      };
+    }
+
+    const inBounds = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+
+    function findKing(board, color) {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = board[r][c];
+          if (p && p.color === color && p.type === "k") return { r, c };
+        }
+      }
+      return null;
+    }
+
+    function isSquareAttacked(board, targetR, targetC, byColor) {
+      // ポーン
+      const pDir = byColor === "w" ? -1 : 1;
+      for (const dc of [-1, 1]) {
+        const r = targetR - pDir;
+        const c = targetC + dc;
+        if (inBounds(r, c)) {
+          const p = board[r][c];
+          if (p && p.color === byColor && p.type === "p") return true;
+        }
+      }
+      // ナイト
+      const knightDirs = [
+        [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+        [1, -2], [1, 2], [2, -1], [2, 1]
+      ];
+      for (const [dr, dc] of knightDirs) {
+        const r = targetR + dr;
+        const c = targetC + dc;
+        if (inBounds(r, c)) {
+          const p = board[r][c];
+          if (p && p.color === byColor && p.type === "n") return true;
+        }
+      }
+      // キング
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (!dr && !dc) continue;
+          const r = targetR + dr;
+          const c = targetC + dc;
+          if (inBounds(r, c)) {
+            const p = board[r][c];
+            if (p && p.color === byColor && p.type === "k") return true;
+          }
+        }
+      }
+      // ストレート（ルーク・クイーン）
+      const ortho = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      for (const [dr, dc] of ortho) {
+        let r = targetR + dr, c = targetC + dc;
+        while (inBounds(r, c)) {
+          const p = board[r][c];
+          if (p) {
+            if (p.color === byColor && (p.type === "r" || p.type === "q")) return true;
+            break;
+          }
+          r += dr; c += dc;
+        }
+      }
+      // 斜め（ビショップ・クイーン）
+      const diag = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+      for (const [dr, dc] of diag) {
+        let r = targetR + dr, c = targetC + dc;
+        while (inBounds(r, c)) {
+          const p = board[r][c];
+          if (p) {
+            if (p.color === byColor && (p.type === "b" || p.type === "q")) return true;
+            break;
+          }
+          r += dr; c += dc;
+        }
+      }
+      return false;
+    }
+
+    function isInCheck(board, color) {
+      const k = findKing(board, color);
+      if (!k) return false;
+      return isSquareAttacked(board, k.r, k.c, color === "w" ? "b" : "w");
+    }
+
+    function generatePseudoMoves(state, r, c) {
+      const piece = state.board[r][c];
+      if (!piece) return [];
+      const moves = [];
+      const { color, type } = piece;
+      const enemy = color === "w" ? "b" : "w";
+
+      const addMove = (tr, tc, extra = {}) => {
+        moves.push({ fromR: r, fromC: c, toR: tr, toC: tc, ...extra });
+      };
+
+      if (type === "p") {
+        const dir = color === "w" ? -1 : 1;
+        const startRow = color === "w" ? 6 : 1;
+        const promoRow = color === "w" ? 0 : 7;
+
+        if (inBounds(r + dir, c) && !state.board[r + dir][c]) {
+          if (r + dir === promoRow) {
+            for (const promo of ["q", "r", "b", "n"]) addMove(r + dir, c, { promotion: promo });
+          } else {
+            addMove(r + dir, c);
+            if (r === startRow && !state.board[r + dir * 2][c]) {
+              addMove(r + dir * 2, c, { doublePush: true });
+            }
+          }
+        }
+        for (const dc of [-1, 1]) {
+          const tr = r + dir, tc = c + dc;
+          if (!inBounds(tr, tc)) continue;
+          const target = state.board[tr][tc];
+          if (target && target.color === enemy) {
+            if (tr === promoRow) {
+              for (const promo of ["q", "r", "b", "n"]) addMove(tr, tc, { promotion: promo });
+            } else {
+              addMove(tr, tc);
+            }
+          }
+          if (state.enPassant && state.enPassant.r === tr && state.enPassant.c === tc) {
+            addMove(tr, tc, { enPassant: true });
+          }
+        }
+      } else if (type === "n") {
+        const dirs = [
+          [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+          [1, -2], [1, 2], [2, -1], [2, 1]
+        ];
+        for (const [dr, dc] of dirs) {
+          const tr = r + dr, tc = c + dc;
+          if (inBounds(tr, tc) && (!state.board[tr][tc] || state.board[tr][tc].color === enemy)) {
+            addMove(tr, tc);
+          }
+        }
+      } else if (type === "k") {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (!dr && !dc) continue;
+            const tr = r + dr, tc = c + dc;
+            if (inBounds(tr, tc) && (!state.board[tr][tc] || state.board[tr][tc].color === enemy)) {
+              addMove(tr, tc);
+            }
+          }
+        }
+        // キャスリング
+        const row = color === "w" ? 7 : 0;
+        if (r === row && c === 4 && !isInCheck(state.board, color)) {
+          const kSide = color === "w" ? state.castling.wK : state.castling.bK;
+          const qSide = color === "w" ? state.castling.wQ : state.castling.bQ;
+          if (kSide && !state.board[row][5] && !state.board[row][6] &&
+              !isSquareAttacked(state.board, row, 5, enemy) &&
+              !isSquareAttacked(state.board, row, 6, enemy)) {
+            addMove(row, 6, { castle: "K" });
+          }
+          if (qSide && !state.board[row][1] && !state.board[row][2] && !state.board[row][3] &&
+              !isSquareAttacked(state.board, row, 2, enemy) &&
+              !isSquareAttacked(state.board, row, 3, enemy)) {
+            addMove(row, 2, { castle: "Q" });
+          }
+        }
+      } else {
+        const dirs = [];
+        if (type === "r" || type === "q") dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+        if (type === "b" || type === "q") dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+        for (const [dr, dc] of dirs) {
+          let tr = r + dr, tc = c + dc;
+          while (inBounds(tr, tc)) {
+            const target = state.board[tr][tc];
+            if (!target) {
+              addMove(tr, tc);
+            } else {
+              if (target.color === enemy) addMove(tr, tc);
+              break;
+            }
+            tr += dr; tc += dc;
+          }
+        }
+      }
+      return moves;
+    }
+
+    function applyMove(state, move) {
+      const next = cloneState(state);
+      const piece = next.board[move.fromR][move.fromC];
+      const files = "abcdefgh";
+      const notation = `${piece.type.toUpperCase()}${files[move.fromC]}${8 - move.fromR}→${files[move.toC]}${8 - move.toR}${move.promotion ? "=" + move.promotion.toUpperCase() : ""}`;
+
+      next.board[move.fromR][move.fromC] = null;
+      if (move.enPassant) {
+        const capRow = piece.color === "w" ? move.toR + 1 : move.toR - 1;
+        next.board[capRow][move.toC] = null;
+      }
+      next.board[move.toR][move.toC] = {
+        color: piece.color,
+        type: move.promotion || piece.type
+      };
+
+      if (move.castle) {
+        const row = piece.color === "w" ? 7 : 0;
+        if (move.castle === "K") {
+          next.board[row][5] = next.board[row][7];
+          next.board[row][7] = null;
+        } else {
+          next.board[row][3] = next.board[row][0];
+          next.board[row][0] = null;
+        }
+      }
+
+      if (piece.type === "k") {
+        if (piece.color === "w") { next.castling.wK = false; next.castling.wQ = false; }
+        else { next.castling.bK = false; next.castling.bQ = false; }
+      }
+      if (piece.type === "r") {
+        if (move.fromR === 7 && move.fromC === 7) next.castling.wK = false;
+        if (move.fromR === 7 && move.fromC === 0) next.castling.wQ = false;
+        if (move.fromR === 0 && move.fromC === 7) next.castling.bK = false;
+        if (move.fromR === 0 && move.fromC === 0) next.castling.bQ = false;
+      }
+      if (move.toR === 7 && move.toC === 7) next.castling.wK = false;
+      if (move.toR === 7 && move.toC === 0) next.castling.wQ = false;
+      if (move.toR === 0 && move.toC === 7) next.castling.bK = false;
+      if (move.toR === 0 && move.toC === 0) next.castling.bQ = false;
+
+      if (move.doublePush) {
+        next.enPassant = { r: (move.fromR + move.toR) / 2, c: move.fromC };
+      } else {
+        next.enPassant = null;
+      }
+
+      next.turn = piece.color === "w" ? "b" : "w";
+      next.history.push(notation);
+
+      const legalNext = getAllLegalMoves(next, next.turn);
+      if (legalNext.length === 0) {
+        if (isInCheck(next.board, next.turn)) {
+          next.gameOver = { winner: piece.color, reason: "チェックメイト" };
+        } else {
+          next.gameOver = { winner: null, reason: "ステイルメイト（引き分け）" };
+        }
+      }
+      return next;
+    }
+
+    function getLegalMovesForSquare(state, r, c) {
+      const piece = state.board[r][c];
+      if (!piece || piece.color !== state.turn) return [];
+      const pseudo = generatePseudoMoves(state, r, c);
+      return pseudo.filter(m => {
+        const after = applyMove(state, m);
+        return !isInCheck(after.board, piece.color);
+      });
+    }
+
+    function getAllLegalMoves(state, color) {
+      const res = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = state.board[r][c];
+          if (p && p.color === color) {
+            const pseudo = generatePseudoMoves(state, r, c);
+            for (const m of pseudo) {
+              const after = applyMove(state, m);
+              if (!isInCheck(after.board, color)) res.push(m);
+            }
+          }
+        }
+      }
+      return res;
+    }
+
+    function evaluateBoard(state) {
+      let score = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = state.board[r][c];
+          if (!p) continue;
+          const v = PIECE_VALUE[p.type] || 0;
+          score += p.color === "b" ? v : -v;
+        }
+      }
+      return score;
+    }
+
+    function chooseAIMove(state, difficulty) {
+      const moves = getAllLegalMoves(state, "b");
+      if (!moves.length) return null;
+      if (difficulty === "easy") {
+        return moves[Math.floor(Math.random() * moves.length)];
+      }
+      let bestScore = -Infinity;
+      let bestMoves = [];
+      for (const m of moves) {
+        const next = applyMove(state, m);
+        const s = evaluateBoard(next);
+        if (s > bestScore) {
+          bestScore = s;
+          bestMoves = [m];
+        } else if (s === bestScore) {
+          bestMoves.push(m);
+        }
+      }
+      return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+    }
+
+    // アプリ状態
+    let mode = "ai"; // ai | local | online
+    let state = createInitialState();
+    let undoStack = [];
+    let selected = null; // { r, c }
+    let pendingPromotion = null; // { fromR, fromC, toR, toC }
+
+    // オンライン状態
+    const socket = typeof io === "function" ? io() : null;
+    let onlineColor = null; // "w" | "b"
+    let onlineRoomCode = null;
+    let onlineConnectedOpponent = false;
+    let gameOverModalDismissed = false;
+
+    const boardEl = document.getElementById("board");
+    const statusBox = document.getElementById("statusBox");
+    const historyBox = document.getElementById("historyBox");
+    const onlineBox = document.getElementById("onlineBox");
+    const roomCodeInput = document.getElementById("roomCodeInput");
+    const roomCodeDisplay = document.getElementById("roomCodeDisplay");
+    const onlineStatusText = document.getElementById("onlineStatusText");
+    const onlineError = document.getElementById("onlineError");
+    const undoBtn = document.getElementById("undoBtn");
+    const resignBtn = document.getElementById("resignBtn");
+    const copyCodeBtn = document.getElementById("copyCodeBtn");
+    const leaveRoomBtn = document.getElementById("leaveRoomBtn");
+    const difficultySelect = document.getElementById("difficultySelect");
+
+    function setOnlineError(msg) {
+      onlineError.textContent = msg || "";
+    }
+
+    function render() {
+      const flip = mode === "online" && onlineColor === "b";
+      boardEl.innerHTML = "";
+
+      for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+          const r = flip ? 7 - vr : vr;
+          const c = flip ? 7 - vc : vc;
+          const sq = document.createElement("div");
+          const isLight = (r + c) % 2 === 0;
+          sq.className = `square ${isLight ? "light" : "dark"}`;
+          if (selected && selected.r === r && selected.c === c) {
+            sq.classList.add("selected");
+          }
+
+          const piece = state.board[r][c];
+          if (piece) {
+            const span = document.createElement("span");
+            span.className = piece.color === "w" ? "piece-white" : "piece-black";
+            span.textContent = GLYPHS[piece.color][piece.type];
+            sq.appendChild(span);
+          }
+
+          sq.addEventListener("click", () => onSquareClick(r, c));
+          boardEl.appendChild(sq);
+        }
+      }
+
+      // ラベル・ボタン表示
+      difficultySelect.style.display = mode === "ai" ? "" : "none";
+      undoBtn.style.display = mode === "online" ? "none" : "";
+      resignBtn.style.display = mode === "online" && onlineRoomCode ? "" : "none";
+      onlineBox.classList.toggle("visible", mode === "online");
+
+      if (mode === "ai") {
+        document.getElementById("topPlayerLabel").textContent = "AI（黒・後手）";
+        document.getElementById("bottomPlayerLabel").textContent = "あなた（白・先手）";
+      } else if (mode === "local") {
+        document.getElementById("topPlayerLabel").textContent = "黒（後手）";
+        document.getElementById("bottomPlayerLabel").textContent = "白（先手）";
+      } else {
+        document.getElementById("topPlayerLabel").textContent =
+          onlineColor === "b" ? "相手（白・先手）" : "相手（黒・後手）";
+        document.getElementById("bottomPlayerLabel").textContent =
+          onlineColor === "b" ? "あなた（黒・後手）" : "あなた（白・先手）";
+      }
+
+      document.getElementById("topTurnBadge").textContent =
+        !state.gameOver && state.turn === "b" ? "手番" : "";
+      document.getElementById("bottomTurnBadge").textContent =
+        !state.gameOver && state.turn === "w" ? "手番" : "";
+
+      if (state.gameOver) {
+        const winnerText = state.gameOver.winner === "w" ? "白" : state.gameOver.winner === "b" ? "黒" : "";
+        statusBox.textContent = winnerText
+          ? `${winnerText}の勝ち（${state.gameOver.reason}）`
+          : state.gameOver.reason;
+      } else {
+        const turnText = state.turn === "w" ? "白（先手）" : "黒（後手）";
+        const checkText = isInCheck(state.board, state.turn) ? "【チェック】" : "";
+        statusBox.textContent = `${turnText}の番です ${checkText}`;
+      }
+
+      historyBox.innerHTML = state.history
+        .map((h, i) => `${i + 1}. ${h}`)
+        .join("<br>");
+      historyBox.scrollTop = historyBox.scrollHeight;
+
+      if (state.gameOver && !gameOverModalDismissed) {
+        openGameOverModal(state.gameOver);
+      }
+    }
+
+    function openGameOverModal(info) {
+      const title = document.getElementById("gameOverTitle");
+      const reason = document.getElementById("gameOverReason");
+      if (info.winner === "w") title.textContent = "白（先手）の勝利！";
+      else if (info.winner === "b") title.textContent = "黒（後手）の勝利！";
+      else title.textContent = "引き分け";
+      reason.textContent = info.reason || "";
+      document.getElementById("gameOverModal").classList.add("open");
+    }
+
+    function commitMove(move) {
+      if (mode !== "online") {
+        undoStack.push(cloneState(state));
+      }
+      state = applyMove(state, move);
+      selected = null;
+      gameOverModalDismissed = false;
+      render();
+
+      if (mode === "online" && socket && onlineRoomCode) {
+        socket.emit("move_piece", { move, state });
+      } else if (mode === "ai" && !state.gameOver && state.turn === "b") {
+        setTimeout(() => {
+          const aiMove = chooseAIMove(state, difficultySelect.value);
+          if (aiMove) {
+            state = applyMove(state, aiMove);
+            render();
+          }
+        }, 250);
+      }
+    }
+
+    function openPromotionModal(fromR, fromC, toR, toC, color) {
+      pendingPromotion = { fromR, fromC, toR, toC };
+      const container = document.getElementById("promoChoices");
+      container.innerHTML = "";
+      for (const type of ["q", "r", "b", "n"]) {
+        const btn = document.createElement("button");
+        btn.className = "promo-btn";
+        btn.textContent = GLYPHS[color][type];
+        btn.addEventListener("click", () => {
+          const p = pendingPromotion;
+          pendingPromotion = null;
+          document.getElementById("promoModal").classList.remove("open");
+          if (!p) return;
+          const legal = getLegalMovesForSquare(state, p.fromR, p.fromC);
+          const chosen = legal.find(m => m.toR === p.toR && m.toC === p.toC && m.promotion === type);
+          if (chosen) commitMove(chosen);
+        });
+        container.appendChild(btn);
+      }
+      document.getElementById("promoModal").classList.add("open");
+    }
+
+    function onSquareClick(r, c) {
+      if (state.gameOver || pendingPromotion) return;
+
+      if (mode === "ai" && state.turn !== "w") return;
+      if (mode === "online") {
+        if (!onlineRoomCode || !onlineColor) return;
+        if (state.turn !== onlineColor) return;
+      }
+
+      const clicked = state.board[r][c];
+      if (selected) {
+        const legal = getLegalMovesForSquare(state, selected.r, selected.c);
+        const matching = legal.filter(m => m.toR === r && m.toC === c);
+        if (matching.length > 0) {
+          if (matching.some(m => m.promotion)) {
+            openPromotionModal(selected.r, selected.c, r, c, state.turn);
+          } else {
+            commitMove(matching[0]);
+          }
+          return;
+        }
+      }
+
+      if (clicked && clicked.color === state.turn) {
+        selected = { r, c };
+      } else {
+        selected = null;
+      }
+      render();
+    }
+
+    // タブ切り替え
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const nextMode = btn.dataset.mode;
+        if (nextMode === mode) return;
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+        mode = nextMode;
+        selected = null;
+        undoStack = [];
+        gameOverModalDismissed = false;
+        setOnlineError("");
+        if (mode !== "online" && onlineRoomCode && socket) {
+          socket.emit("leave_room");
+          onlineRoomCode = null;
+          onlineColor = null;
+          onlineConnectedOpponent = false;
+          roomCodeDisplay.textContent = "------";
+          onlineStatusText.textContent = "未接続";
+          copyCodeBtn.disabled = true;
+          leaveRoomBtn.disabled = true;
+        }
+        state = createInitialState();
+        render();
+      });
+    });
+
+    undoBtn.addEventListener("click", () => {
+      if (mode === "online" || undoStack.length === 0) return;
+      state = undoStack.pop();
+      if (mode === "ai" && state.turn === "b" && undoStack.length > 0) {
+        state = undoStack.pop();
+      }
+      selected = null;
+      gameOverModalDismissed = false;
+      render();
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      if (mode === "online") {
+        if (!onlineRoomCode || !socket) return;
+        const fresh = createInitialState();
+        socket.emit("request_rematch", fresh);
+        onlineStatusText.textContent = "再戦リクエスト送信中...";
+        return;
+      }
+      state = createInitialState();
+      undoStack = [];
+      selected = null;
+      gameOverModalDismissed = false;
+      render();
+    });
+
+    resignBtn.addEventListener("click", () => {
+      if (mode === "online" && onlineRoomCode && socket) {
+        socket.emit("resign");
+      }
+    });
+
+    document.getElementById("rematchBtn").addEventListener("click", () => {
+      document.getElementById("gameOverModal").classList.remove("open");
+      if (mode === "online") {
+        if (onlineRoomCode && socket) {
+          socket.emit("request_rematch", createInitialState());
+          onlineStatusText.textContent = "再戦リクエスト送信中...";
+        }
+        return;
+      }
+      state = createInitialState();
+      undoStack = [];
+      selected = null;
+      gameOverModalDismissed = false;
+      render();
+    });
+
+    document.getElementById("closeGameOverBtn").addEventListener("click", () => {
+      gameOverModalDismissed = true;
+      document.getElementById("gameOverModal").classList.remove("open");
+    });
+
+    // オンライン操作
+    document.getElementById("createRoomBtn").addEventListener("click", () => {
+      if (!socket) {
+        setOnlineError("Socket.IOサーバーに接続できません。");
+        return;
+      }
+      setOnlineError("");
+      const fresh = createInitialState();
+      socket.emit("create_room", fresh, (res) => {
+        if (!res || !res.ok) {
+          setOnlineError((res && res.error) || "ルーム作成に失敗しました。");
+          return;
+        }
+        onlineRoomCode = res.code;
+        onlineColor = "w";
+        onlineConnectedOpponent = false;
+        state = res.state || fresh;
+        selected = null;
+        gameOverModalDismissed = false;
+        roomCodeDisplay.textContent = res.code;
+        onlineStatusText.textContent = "対戦相手を待機中（あなた: 白）";
+        copyCodeBtn.disabled = false;
+        leaveRoomBtn.disabled = false;
+        render();
+      });
+    });
+
+    document.getElementById("joinRoomBtn").addEventListener("click", () => {
+      if (!socket) {
+        setOnlineError("Socket.IOサーバーに接続できません。");
+        return;
+      }
+      const code = roomCodeInput.value.trim().toUpperCase();
+      if (!code) {
+        setOnlineError("ルームコードを入力してください。");
+        return;
+      }
+      setOnlineError("");
+      socket.emit("join_room", code, (res) => {
+        if (!res || !res.ok) {
+          setOnlineError((res && res.error) || "参加に失敗しました。");
+          return;
+        }
+        onlineRoomCode = res.code;
+        onlineColor = "b";
+        onlineConnectedOpponent = true;
+        if (res.state) state = res.state;
+        selected = null;
+        gameOverModalDismissed = false;
+        roomCodeDisplay.textContent = res.code;
+        onlineStatusText.textContent = "対戦中（あなた: 黒）";
+        copyCodeBtn.disabled = false;
+        leaveRoomBtn.disabled = false;
+        render();
+      });
+    });
+
+    copyCodeBtn.addEventListener("click", async () => {
+      if (!onlineRoomCode) return;
+      try {
+        await navigator.clipboard.writeText(onlineRoomCode);
+        onlineStatusText.textContent = "コードをコピーしました";
+      } catch {
+        setOnlineError("コピーに失敗しました。");
+      }
+    });
+
+    leaveRoomBtn.addEventListener("click", () => {
+      if (socket && onlineRoomCode) {
+        socket.emit("leave_room");
+      }
+      onlineRoomCode = null;
+      onlineColor = null;
+      onlineConnectedOpponent = false;
+      roomCodeDisplay.textContent = "------";
+      onlineStatusText.textContent = "未接続";
+      copyCodeBtn.disabled = true;
+      leaveRoomBtn.disabled = true;
+      state = createInitialState();
+      selected = null;
+      render();
+    });
+
+    // Socket.IO 受信イベント
+    if (socket) {
+      socket.on("player_joined", (payload) => {
+        if (payload && payload.code === onlineRoomCode) {
+          onlineConnectedOpponent = true;
+          onlineStatusText.textContent = `対戦中（あなた: ${onlineColor === "w" ? "白" : "黒"}）`;
+          render();
+        }
+      });
+
+      socket.on("opponent_move", (payload) => {
+        if (payload && payload.state) {
+          state = payload.state;
+          selected = null;
+          gameOverModalDismissed = false;
+          render();
+        }
+      });
+
+      socket.on("game_over", (payload) => {
+        if (payload && payload.reason === "resign") {
+          state.gameOver = { winner: payload.winner, reason: "降参による勝利" };
+          gameOverModalDismissed = false;
+          render();
+        }
+      });
+
+      socket.on("rematch_requested", () => {
+        onlineStatusText.textContent = "相手が再戦を希望しています（リセット/再戦を押してください）";
+      });
+
+      socket.on("rematch_start", (payload) => {
+        state = (payload && payload.state) || createInitialState();
+        selected = null;
+        gameOverModalDismissed = false;
+        onlineStatusText.textContent = `再戦開始（あなた: ${onlineColor === "w" ? "白" : "黒"}）`;
+        render();
+      });
+
+      socket.on("opponent_left", () => {
+        onlineConnectedOpponent = false;
+        onlineStatusText.textContent = "相手が退出しました";
+        render();
+      });
+    }
+
+    render();
+  </script>
+</body>
+</html>
