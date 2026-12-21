@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>クラシック2Dチェス（オンライン対戦対応）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <!-- chess.js (公式チェスルール判定エンジン) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+
+  <style>
+    /* 全体のクラシックなクリーム色背景とフォント設定 */
+    body {
+      font-family: 'Noto Sans JP', 'Inter', sans-serif;
+      background-color: #f7f1e3;
+      color: #4a3525;
+      margin: 0;
+      min-height: 100vh;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 木枠フレーム（発光・ぼかしなし、フラットで落ち着いた質感） */
+    .board-frame {
+      background-color: #5c3a21;
+      padding: 10px;
+      border-radius: 8px;
+      border: 2px solid #3e2615;
+    }
+
+    /* 8x8 盤面グリッド */
+    .chess-board {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border: 1px solid #3e2615;
+    }
+
+    /* マス目共通スタイル */
+    .square {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    /* ベージュ＆ライトブラウンの市松模様 */
+    .square-light {
+      background-color: #e8d5b7;
+    }
+    .square-dark {
+      background-color: #b58863;
+    }
+
+    /* 選択中の駒のマスだけ、ぼかしや発光のないオレンジゴールド色の内側枠線を表示 */
+    .square-selected {
+      box-shadow: inset 0 0 0 4px #d97706;
+    }
+
+    /* Unicodeチェス駒（視認性の高い中央配置） */
+    .piece {
+      font-size: clamp(1.85rem, 8.2vw, 3.6rem);
+      line-height: 1;
+      pointer-events: none;
+      color: #1c1917;
+      font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', serif;
+    }
+
+    /* アクティブなモードタブの下線 */
+    .tab-active {
+      color: #4a3525;
+      border-bottom: 3px solid #6b4423;
+      font-weight: 700;
+    }
+    .tab-inactive {
+      color: #8c7056;
+      border-bottom: 3px solid transparent;
+    }
+
+    /* 棋譜スクロールバー */
+    .history-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .history-scroll::-webkit-scrollbar-track {
+      background: #efe6d5;
+      border-radius: 9999px;
+    }
+    .history-scroll::-webkit-scrollbar-thumb {
+      background: #b89f7d;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-center p-3 sm:p-6">
+
+  <!-- メインコンテナ -->
+  <main class="w-full max-w-[560px] flex flex-col gap-3 sm:gap-4">
+
+    <!-- モード切り替えタブ（AI対戦 / 2人対戦 / オンライン対戦） -->
+    <nav class="flex w-full border-b border-[#d6c5ab] bg-[#fcf9f2] rounded-t-xl overflow-hidden">
+      <button id="tab-ai" type="button" class="flex-1 py-3 text-xs sm:text-base transition-colors tab-active cursor-pointer">
+        AI対戦
+      </button>
+      <button id="tab-pvp" type="button" class="flex-1 py-3 text-xs sm:text-base transition-colors tab-inactive cursor-pointer">
+        2人対戦
+      </button>
+      <button id="tab-online" type="button" class="flex-1 py-3 text-xs sm:text-base transition-colors tab-inactive cursor-pointer">
+        オンライン対戦
+      </button>
+    </nav>
+
+    <!-- エラー・通知バナー（alertの代替） -->
+    <div id="toast-banner" class="hidden rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium border flex items-center justify-between gap-2">
+      <span id="toast-message"></span>
+      <button id="toast-close" type="button" class="font-bold opacity-70 hover:opacity-100 cursor-pointer">×</button>
+    </div>
+
+    <!-- オンライン対戦ロビー＆接続パネル（オンライン対戦時のみ表示） -->
+    <section id="online-panel" class="hidden bg-[#fcf9f2] border border-[#d6c5ab] rounded-xl p-3.5 sm:p-4 space-y-3">
+      <!-- 未接続状態（ルーム作成 / 参加フォーム） -->
+      <div id="online-lobby" class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-xs sm:text-sm font-bold text-[#4a3525]">オンライン対戦ルーム</p>
+          <span id="firebase-status-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#e8dcc8] text-[#5c3a21]">
+            接続準備中...
+          </span>
+        </div>
+
+        <button id="btn-create-room" type="button" class="w-full bg-[#6b4423] hover:bg-[#5c3a21] active:bg-[#4a2e1a] disabled:opacity-50 text-[#fcf9f2] font-bold text-sm py-2.5 rounded-lg border border-[#3e2615] transition-colors cursor-pointer">
+          新しいルームを作成する（先手・白）
+        </button>
+
+        <div class="flex items-center gap-2">
+          <input
+            id="room-code-input"
+            type="text"
+            maxlength="6"
+            placeholder="6文字のルームコード"
+            class="flex-1 bg-white text-[#4a3525] text-sm font-mono uppercase tracking-widest border border-[#b89f7d] rounded-lg px-3 py-2 focus:outline-none focus:border-[#6b4423]"
+          />
+          <button id="btn-join-room" type="button" class="bg-[#e8dcc8] hover:bg-[#ddd0b8] active:bg-[#d1c1a5] disabled:opacity-50 text-[#4a3525] font-bold text-sm px-4 py-2 rounded-lg border border-[#b89f7d] transition-colors cursor-pointer whitespace-nowrap">
+            参加する（黒）
+          </button>
+        </div>
+      </div>
+
+      <!-- 接続中・待機中状態 -->
+      <div id="online-active" class="hidden space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-[#6b4e37]">ルームコード:</span>
+            <span id="active-room-code" class="font-mono font-bold text-base tracking-widest text-[#4a3525] bg-[#edd9b7] px-2.5 py-0.5 rounded border border-[#b58863]">------</span>
+            <button id="btn-copy-code" type="button" class="text-xs font-bold bg-[#e8dcc8] hover:bg-[#ddd0b8] text-[#4a3525] border border-[#b89f7d] px-2.5 py-1 rounded cursor-pointer">
+              コピー
+            </button>
+          </div>
+          <span id="online-role-badge" class="text-xs font-bold px-2.5 py-1 rounded-md bg-[#4a3525] text-[#f7f1e3]">
+            あなたは白（先手）
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#e5d8c3]">
+          <span id="online-connection-text" class="text-xs font-medium text-[#6b4e37]">
+            対戦相手の参加を待っています...
+          </span>
+          <button id="btn-leave-room" type="button" class="text-xs font-bold text-[#991b1b] hover:underline cursor-pointer">
+            ルームを退出
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 難易度選択（AI対戦時のみ表示）＆ 現在の手番表示 -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+      <div id="difficulty-container" class="flex items-center gap-2">
+        <label for="ai-level" class="text-xs sm:text-sm font-bold text-[#5c3a21]">難易度</label>
+        <select id="ai-level" class="bg-[#fcf9f2] text-[#4a3525] text-xs sm:text-sm font-medium border border-[#b89f7d] rounded-lg px-3 py-1.5 focus:outline-none">
+          <option value="easy">初級</option>
+          <option value="medium" selected>中級</option>
+        </select>
+      </div>
+
+      <!-- 現在の手番表示バッジ -->
+      <div class="flex items-center gap-2 bg-[#fcf9f2] border border-[#d6c5ab] rounded-lg px-3 py-1.5">
+        <span id="turn-icon" class="text-base leading-none">♔</span>
+        <span id="turn-text" class="text-xs sm:text-sm font-bold text-[#4a3525]">白の番</span>
+      </div>
+    </div>
+
+    <!-- 黒側のラベルバー -->
+    <div class="flex items-center justify-between px-1">
+      <div class="inline-flex items-center gap-2 bg-[#7a6b5d] text-[#f7f1e3] text-xs font-semibold px-3 py-1 rounded-t-lg">
+        <span>♚</span>
+        <span id="label-black">AI（黒）</span>
+      </div>
+      <div id="check-status" class="hidden text-xs font-bold text-[#b91c1c] bg-[#fee2e2] border border-[#fca5a5] px-2.5 py-0.5 rounded-md">
+        チェック
+      </div>
+    </div>
+
+    <!-- クラシック2Dチェス盤面 -->
+    <section class="board-frame -mt-3">
+      <div id="chess-board" class="chess-board" aria-label="チェス盤"></div>
+    </section>
+
+    <!-- 白側のラベルバー -->
+    <div class="flex justify-end px-1 -mt-3">
+      <div class="inline-flex items-center gap-2 bg-[#4a3525] text-[#f7f1e3] text-xs font-semibold px-3 py-1 rounded-b-lg">
+        <span>♔</span>
+        <span id="label-white">あなた（白・先手）</span>
+      </div>
+    </div>
+
+    <!-- 操作ボタン（待った / 降参 / リセット・再戦） -->
+    <div class="flex flex-wrap gap-2.5 pt-1">
+      <button id="btn-undo" type="button" class="flex-1 bg-[#e8dcc8] hover:bg-[#ddd0b8] active:bg-[#d1c1a5] text-[#4a3525] font-bold text-sm py-3 px-4 rounded-xl border border-[#b89f7d] transition-colors cursor-pointer">
+        待った（1手戻す）
+      </button>
+      <button id="btn-resign" type="button" class="hidden flex-1 bg-[#f5e1e1] hover:bg-[#ebd0d0] text-[#7f1d1d] font-bold text-sm py-3 px-4 rounded-xl border border-[#d6a6a6] transition-colors cursor-pointer">
+        降参する
+      </button>
+      <button id="btn-reset" type="button" class="flex-1 bg-[#6b4423] hover:bg-[#5c3a21] active:bg-[#4a2e1a] text-[#fcf9f2] font-bold text-sm py-3 px-4 rounded-xl border border-[#3e2615] transition-colors cursor-pointer">
+        リセット（最初から）
+      </button>
+    </div>
+
+    <!-- 棋譜履歴パネル -->
+    <section class="bg-[#fcf9f2] border border-[#d6c5ab] rounded-xl p-3">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="text-xs font-bold text-[#5c3a21]">棋譜履歴</h2>
+        <span id="move-count" class="text-[11px] font-semibold text-[#8c7056]">0手</span>
+      </div>
+      <div id="move-history" class="history-scroll max-h-28 overflow-y-auto text-xs font-mono text-[#4a3525] grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        <span class="text-[#9a846d] col-span-full">まだ指し手がありません。</span>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ポーン昇格（プロモーション）選択モーダル -->
+  <div id="promotion-modal" class="hidden fixed inset-0 z-30 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-[#fcf9f2] border-2 border-[#5c3a21] rounded-2xl p-5 max-w-xs w-full text-center space-y-4">
+      <h2 class="text-base font-bold text-[#4a3525]">ポーンの昇格</h2>
+      <p class="text-xs text-[#6b4e37]">昇格させる駒を選択してください。</p>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" data-promo="q" class="promo-btn bg-[#e8d5b7] hover:bg-[#dfc59e] border border-[#b58863] rounded-xl py-2.5 flex flex-col items-center cursor-pointer">
+          <span class="piece text-3xl">♕</span>
+          <span class="text-xs font-bold text-[#4a3525] mt-1">クイーン</span>
+        </button>
+        <button type="button" data-promo="r" class="promo-btn bg-[#e8d5b7] hover:bg-[#dfc59e] border border-[#b58863] rounded-xl py-2.5 flex flex-col items-center cursor-pointer">
+          <span class="piece text-3xl">♖</span>
+          <span class="text-xs font-bold text-[#4a3525] mt-1">ルーク</span>
+        </button>
+        <button type="button" data-promo="b" class="promo-btn bg-[#e8d5b7] hover:bg-[#dfc59e] border border-[#b58863] rounded-xl py-2.5 flex flex-col items-center cursor-pointer">
+          <span class="piece text-3xl">♗</span>
+          <span class="text-xs font-bold text-[#4a3525] mt-1">ビショップ</span>
+        </button>
+        <button type="button" data-promo="n" class="promo-btn bg-[#e8d5b7] hover:bg-[#dfc59e] border border-[#b58863] rounded-xl py-2.5 flex flex-col items-center cursor-pointer">
+          <span class="piece text-3xl">♘</span>
+          <span class="text-xs font-bold text-[#4a3525] mt-1">ナイト</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ゲーム終了結果モーダル -->
+  <div id="gameover-modal" class="hidden fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-[#fcf9f2] border-2 border-[#5c3a21] rounded-2xl p-6 max-w-xs w-full text-center space-y-4">
+      <h2 id="gameover-title" class="text-xl font-bold text-[#4a3525]">対局終了</h2>
+      <p id="gameover-message" class="text-sm font-medium text-[#6b4e37]"></p>
+      <button id="btn-modal-rematch" type="button" class="w-full bg-[#6b4423] hover:bg-[#5c3a21] text-[#fcf9f2] font-bold text-sm py-3 rounded-xl border border-[#3e2615] cursor-pointer">
+        もう一度対局する
+      </button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInAnonymously,
+      signInWithCustomToken
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      updateDoc,
+      onSnapshot
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    /**
+     * クラシック2Dチェス（AI対戦 / 2人対戦 / Firebaseオンライン対戦）
+     * - 移動可能マスのヒントや光るエフェクトは一切使用しません。
+     * - 選択中のマスのみ、内側ボーダー（.square-selected）で明確に表示します。
+     */
+
+    const chess = new Chess();
+    let gameMode = 'ai'; // 'ai' | 'pvp' | 'online'
+    let selectedSquare = null;
+    let pendingPromotion = null;
+    let isAiThinking = false;
+
+    // Firebase / オンライン対戦用ステート
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'classic-2d-chess';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let firebaseReady = false;
+    let roomCode = null;
+    let playerColor = null; // 'w' | 'b'
+    let roomUnsubscribe = null;
+    let roomData = null;
+
+    const PIECE_SYMBOLS = {
+      w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+      b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+    };
+
+    const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+    /**
+     * 通知・エラーバナー表示（alertの代替）
+     */
+    function showToast(message, type = 'info') {
+      const banner = document.getElementById('toast-banner');
+      const msgEl = document.getElementById('toast-message');
+      msgEl.textContent = message;
+      banner.className = 'rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium border flex items-center justify-between gap-2';
+      if (type === 'error') {
+        banner.classList.add('bg-[#fee2e2]', 'text-[#991b1b]', 'border-[#fca5a5]');
+      } else if (type === 'success') {
+        banner.classList.add('bg-[#dcfce7]', 'text-[#166534]', 'border-[#86efac]');
+      } else {
+        banner.classList.add('bg-[#fef3c7]', 'text-[#92400e]', 'border-[#fcd34d]');
+      }
+      banner.classList.remove('hidden');
+    }
+
+    function hideToast() {
+      document.getElementById('toast-banner').classList.add('hidden');
+    }
+
+    /**
+     * Firebase 初期化と匿名/カスタムトークン認証
+     */
+    async function initFirebase() {
+      const badge = document.getElementById('firebase-status-badge');
+      try {
+        if (typeof __firebase_config === 'undefined') {
+          badge.textContent = 'オフライン環境';
+          return;
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
+        }
+
+        firebaseReady = true;
+        badge.textContent = 'オンライン接続OK';
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#dcfce7] text-[#166534]';
+      } catch (err) {
+        console.error('Firebase initialization error:', err);
+        firebaseReady = false;
+        badge.textContent = '接続エラー';
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#fee2e2] text-[#991b1b]';
+        showToast('オンラインサーバーへの接続に失敗しました。通信環境をご確認ください。', 'error');
+      }
+    }
+
+    /**
+     * ランダムな6文字のルームコードを生成（誤認しやすい文字を除外）
+     */
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 6; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return code;
+    }
+
+    /**
+     * Firestoreのルームドキュメント参照を取得（厳格なパス規則を遵守）
+     */
+    function getRoomDocRef(code) {
+      return doc(db, 'artifacts', appId, 'public', 'data', 'chess_rooms', code);
+    }
+
+    /**
+     * 新しいオンライン対戦ルームを作成（作成者は先手・白）
+     */
+    async function createOnlineRoom() {
+      if (!firebaseReady || !currentUser) {
+        showToast('現在オンライン機能を利用できません。少し待ってから再度お試しください。', 'error');
+        return;
+      }
+      try {
+        const code = generateRoomCode();
+        const ref = getRoomDocRef(code);
+        chess.reset();
+
+        const initialData = {
+          roomCode: code,
+          fen: chess.fen(),
+          pgn: '',
+          whiteUid: currentUser.uid,
+          blackUid: null,
+          status: 'waiting', // waiting | playing | finished | resigned | closed
+          winner: null,
+          resignedBy: null,
+          updatedAt: Date.now()
+        };
+
+        await setDoc(ref, initialData);
+        roomCode = code;
+        playerColor = 'w';
+        subscribeToRoom(code);
+        showToast(`ルーム「${code}」を作成しました。相手に参加してもらってください。`, 'success');
+      } catch (err) {
+        console.error('Create room error:', err);
+        showToast('ルームの作成に失敗しました。もう一度お試しください。', 'error');
+      }
+    }
+
+    /**
+     * 既存のオンライン対戦ルームに参加（参加者は後手・黒）
+     */
+    async function joinOnlineRoom() {
+      if (!firebaseReady || !currentUser) {
+        showToast('現在オンライン機能を利用できません。', 'error');
+        return;
+      }
+      const inputEl = document.getElementById('room-code-input');
+      const code = inputEl.value.trim().toUpperCase();
+      if (code.length !== 6) {
+        showToast('6文字のルームコードを入力してください。', 'error');
+        return;
+      }
+
+      try {
+        const ref = getRoomDocRef(code);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          showToast(`ルーム「${code}」が見つかりません。コードを確認してください。`, 'error');
+          return;
+        }
+
+        const data = snap.data();
+        if (data.status === 'closed') {
+          showToast('このルームはすでに終了しています。', 'error');
+          return;
+        }
+
+        if (data.whiteUid === currentUser.uid) {
+          playerColor = 'w';
+        } else if (!data.blackUid || data.blackUid === currentUser.uid) {
+          playerColor = 'b';
+          if (!data.blackUid) {
+            await updateDoc(ref, {
+              blackUid: currentUser.uid,
+              status: 'playing',
+              updatedAt: Date.now()
+            });
+          }
+        } else {
+          showToast('このルームは満員です。', 'error');
+          return;
+        }
+
+        roomCode = code;
+        subscribeToRoom(code);
+        showToast(`ルーム「${code}」に参加しました！`, 'success');
+      } catch (err) {
+        console.error('Join room error:', err);
+        showToast('ルームへの参加に失敗しました。', 'error');
+      }
+    }
+
+    /**
+     * ルームのリアルタイム変更を購読（onSnapshot）
+     */
+    function subscribeToRoom(code) {
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+        roomUnsubscribe = null;
+      }
+
+      document.getElementById('online-lobby').classList.add('hidden');
+      document.getElementById('online-active').classList.remove('hidden');
+      document.getElementById('active-room-code').textContent = code;
+      document.getElementById('online-role-badge').textContent =
+        playerColor === 'w' ? 'あなたは白（先手）' : 'あなたは黒（後手）';
+
+      const ref = getRoomDocRef(code);
+      roomUnsubscribe = onSnapshot(
+        ref,
+        (snap) => {
+          if (!snap.exists()) {
+            showToast('ルームが削除されました。', 'info');
+            leaveOnlineRoom(false);
+            return;
+          }
+
+          roomData = snap.data();
+
+          // PGNまたはFENで盤面と棋譜を完全に同期
+          if (roomData.pgn && roomData.pgn.trim() !== '') {
+            const loaded = chess.load_pgn(roomData.pgn);
+            if (!loaded && roomData.fen) chess.load(roomData.fen);
+          } else if (roomData.fen) {
+            chess.load(roomData.fen);
+          }
+
+          selectedSquare = null;
+          renderBoard();
+          renderMoveHistory();
+          updateStatusUI();
+          updateOnlineConnectionUI();
+        },
+        (err) => {
+          console.error('Snapshot error:', err);
+          showToast('リアルタイム同期でエラーが発生しました。', 'error');
+        }
+      );
+    }
+
+    /**
+     * オンライン接続状態テキストの更新
+     */
+    function updateOnlineConnectionUI() {
+      if (!roomData) return;
+      const connText = document.getElementById('online-connection-text');
+      const modal = document.getElementById('gameover-modal');
+      const titleEl = document.getElementById('gameover-title');
+      const msgEl = document.getElementById('gameover-message');
+
+      if (roomData.status === 'waiting') {
+        connText.textContent = '対戦相手の参加を待っています...';
+        modal.classList.add('hidden');
+      } else if (roomData.status === 'playing') {
+        const myTurn = chess.turn() === playerColor;
+        connText.textContent = myTurn ? '対局中：あなたの手番です' : '対局中：相手の着手を待っています...';
+        modal.classList.add('hidden');
+      } else if (roomData.status === 'resigned') {
+        const winnerText = roomData.winner === 'w' ? '白（先手）' : '黒（後手）';
+        connText.textContent = `降参により ${winnerText} の勝利`;
+        titleEl.textContent = '降参（対局終了）';
+        msgEl.textContent = `${winnerText} の勝利です！`;
+        modal.classList.remove('hidden');
+      } else if (roomData.status === 'closed') {
+        connText.textContent = '相手が退出しました。';
+        showToast('対戦相手がルームを退出しました。', 'info');
+      }
+    }
+
+    /**
+     * ルームコードのコピー（document.execCommandを使用）
+     */
+    function copyRoomCode() {
+      if (!roomCode) return;
+      const temp = document.createElement('input');
+      temp.value = roomCode;
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        showToast(`ルームコード「${roomCode}」をコピーしました。`, 'success');
+      } catch (e) {
+        showToast('コピーに失敗しました。手動で選択してコピーしてください。', 'error');
+      }
+      document.body.removeChild(temp);
+    }
+
+    /**
+     * ルーム退出
+     */
+    async function leaveOnlineRoom(notifyServer = true) {
+      if (notifyServer && roomCode && firebaseReady && currentUser) {
+        try {
+          await updateDoc(getRoomDocRef(roomCode), {
+            status: 'closed',
+            updatedAt: Date.now()
+          });
+        } catch (e) {
+          console.error('Leave room update error:', e);
+        }
+      }
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+        roomUnsubscribe = null;
+      }
+      roomCode = null;
+      playerColor = null;
+      roomData = null;
+
+      document.getElementById('online-lobby').classList.remove('hidden');
+      document.getElementById('online-active').classList.add('hidden');
+      document.getElementById('gameover-modal').classList.add('hidden');
+      chess.reset();
+      selectedSquare = null;
+      renderBoard();
+      renderMoveHistory();
+      updateStatusUI();
+    }
+
+    /**
+     * 8x8盤面と駒を描画（ヒント・発光なし、選択枠線のみ）
+     */
+    function renderBoard() {
+      const boardEl = document.getElementById('chess-board');
+      boardEl.innerHTML = '';
+
+      const board = chess.board();
+      const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+      // オンライン対戦で黒（後手）の場合は盤面を反転して見やすく表示
+      const flip = gameMode === 'online' && playerColor === 'b';
+
+      for (let i = 0; i < 8; i++) {
+        const rankIdx = flip ? 7 - i : i;
+        for (let j = 0; j < 8; j++) {
+          const fileIdx = flip ? 7 - j : j;
+          const squareName = files[fileIdx] + (8 - rankIdx);
+          const isLight = (rankIdx + fileIdx) % 2 === 0;
+          const cell = board[rankIdx][fileIdx];
+
+          const sqDiv = document.createElement('div');
+          sqDiv.className = `square ${isLight ? 'square-light' : 'square-dark'}`;
+
+          // 選択中の駒のマスだけ、はっきりしたオレンジゴールド色の内側枠線を表示
+          if (selectedSquare === squareName) {
+            sqDiv.classList.add('square-selected');
+          }
+
+          sqDiv.setAttribute('data-square', squareName);
+          sqDiv.addEventListener('click', () => handleSquareClick(squareName));
+
+          if (cell) {
+            const pieceSpan = document.createElement('span');
+            pieceSpan.className = 'piece';
+            pieceSpan.textContent = PIECE_SYMBOLS[cell.color][cell.type];
+            sqDiv.appendChild(pieceSpan);
+          }
+
+          boardEl.appendChild(sqDiv);
+        }
+      }
+    }
+
+    /**
+     * 棋譜履歴の描画
+     */
+    function renderMoveHistory() {
+      const historyEl = document.getElementById('move-history');
+      const countEl = document.getElementById('move-count');
+      const moves = chess.history();
+      countEl.textContent = `${moves.length}手`;
+
+      if (moves.length === 0) {
+        historyEl.innerHTML = '<span class="text-[#9a846d] col-span-full">まだ指し手がありません。</span>';
+        return;
+      }
+
+      historyEl.innerHTML = moves
+        .map((m, idx) => `<div class="bg-[#efe6d5] rounded px-2 py-0.5 text-center">${idx + 1}. ${m}</div>`)
+        .join('');
+      historyEl.scrollTop = historyEl.scrollHeight;
+    }
+
+    /**
+     * マスがクリックされたときの処理
+     */
+    function handleSquareClick(squareName) {
+      if (chess.game_over() || isAiThinking) return;
+
+      // AI対戦時は白（先手）のみ操作可能
+      if (gameMode === 'ai' && chess.turn() === 'b') return;
+
+      // オンライン対戦時はルーム参加後・対局中・自分の手番のみ操作可能
+      if (gameMode === 'online') {
+        if (!roomCode || !roomData || roomData.status !== 'playing') return;
+        if (chess.turn() !== playerColor) return;
+      }
+
+      const clickedPiece = chess.get(squareName);
+
+      if (selectedSquare) {
+        if (selectedSquare === squareName) {
+          selectedSquare = null;
+          renderBoard();
+          return;
+        }
+
+        if (clickedPiece && clickedPiece.color === chess.turn()) {
+          selectedSquare = squareName;
+          renderBoard();
+          return;
+        }
+
+        const legalMoves = chess.moves({ square: selectedSquare, verbose: true });
+        const targetMove = legalMoves.find((m) => m.to === squareName);
+
+        if (targetMove) {
+          if (targetMove.flags.includes('p')) {
+            pendingPromotion = { from: selectedSquare, to: squareName };
+            document.getElementById('promotion-modal').classList.remove('hidden');
+            return;
+          }
+          executeMove({ from: selectedSquare, to: squareName });
+        } else {
+          selectedSquare = null;
+          renderBoard();
+        }
+        return;
+      }
+
+      if (clickedPiece && clickedPiece.color === chess.turn()) {
+        selectedSquare = squareName;
+        renderBoard();
+      }
+    }
+
+    /**
+     * ポーン昇格の駒決定
+     */
+    function confirmPromotion(pieceType) {
+      document.getElementById('promotion-modal').classList.add('hidden');
+      if (!pendingPromotion) return;
+
+      const moveObj = {
+        from: pendingPromotion.from,
+        to: pendingPromotion.to,
+        promotion: pieceType
+      };
+      pendingPromotion = null;
+      executeMove(moveObj);
+    }
+
+    /**
+     * 指し手の実行とAI / Firestore同期
+     */
+    async function executeMove(moveObj) {
+      const result = chess.move(moveObj);
+      if (!result) return;
+
+      selectedSquare = null;
+      renderBoard();
+      renderMoveHistory();
+      updateStatusUI();
+
+      // オンライン対戦の場合はFirestoreに最新盤面を送信
+      if (gameMode === 'online' && roomCode && firebaseReady && currentUser) {
+        try {
+          let nextStatus = 'playing';
+          let winner = null;
+          if (chess.in_checkmate()) {
+            nextStatus = 'finished';
+            winner = chess.turn() === 'w' ? 'b' : 'w';
+          } else if (chess.game_over()) {
+            nextStatus = 'finished';
+          }
+          await updateDoc(getRoomDocRef(roomCode), {
+            fen: chess.fen(),
+            pgn: chess.pgn(),
+            status: nextStatus,
+            winner: winner,
+            updatedAt: Date.now()
+          });
+        } catch (err) {
+          console.error('Move sync error:', err);
+          showToast('着手の送信に失敗しました。通信状況を確認してください。', 'error');
+        }
+        return;
+      }
+
+      // AI対戦時の黒の手番
+      if (gameMode === 'ai' && !chess.game_over() && chess.turn() === 'b') {
+        isAiThinking = true;
+        updateStatusUI();
+        setTimeout(() => {
+          performAiMove();
+          isAiThinking = false;
+          renderBoard();
+          renderMoveHistory();
+          updateStatusUI();
+        }, 320);
+      }
+    }
+
+    /**
+     * 手番・チェック・終了モーダルのUI更新
+     */
+    function updateStatusUI() {
+      const turn = chess.turn();
+      const turnIcon = document.getElementById('turn-icon');
+      const turnText = document.getElementById('turn-text');
+      const checkStatus = document.getElementById('check-status');
+
+      if (turn === 'w') {
+        turnIcon.textContent = '♔';
+        turnText.textContent = gameMode === 'online' && playerColor === 'w' ? '白の番（あなた）' : '白の番';
+      } else {
+        turnIcon.textContent = '♚';
+        if (gameMode === 'ai' && isAiThinking) {
+          turnText.textContent = '黒の番（思考中...）';
+        } else if (gameMode === 'online' && playerColor === 'b') {
+          turnText.textContent = '黒の番（あなた）';
+        } else {
+          turnText.textContent = '黒の番';
+        }
+      }
+
+      if (chess.in_check() && !chess.game_over()) {
+        checkStatus.classList.remove('hidden');
+      } else {
+        checkStatus.classList.add('hidden');
+      }
+
+      if (chess.game_over()) {
+        const modal = document.getElementById('gameover-modal');
+        const titleEl = document.getElementById('gameover-title');
+        const msgEl = document.getElementById('gameover-message');
+
+        if (chess.in_checkmate()) {
+          const winner = turn === 'w' ? '黒' : '白';
+          titleEl.textContent = 'チェックメイト';
+          msgEl.textContent = `${winner} の勝利です！`;
+        } else if (chess.in_stalemate()) {
+          titleEl.textContent = 'ステイルメイト';
+          msgEl.textContent = '合法手がないため引き分けです。';
+        } else if (chess.in_draw() || chess.in_threefold_repetition() || chess.insufficient_material()) {
+          titleEl.textContent = '引き分け';
+          msgEl.textContent = '対局は引き分けで終了しました。';
+        }
+        modal.classList.remove('hidden');
+      }
+    }
+
+    /**
+     * 盤面評価関数（AI用）
+     */
+    function evaluateBoard(game) {
+      const board = game.board();
+      let score = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let f = 0; f < 8; f++) {
+          const p = board[r][f];
+          if (!p) continue;
+          const centerBonus = (3.5 - Math.abs(3.5 - r)) * 4 + (3.5 - Math.abs(3.5 - f)) * 4;
+          const val = PIECE_VALUES[p.type] + centerBonus;
+          score += p.color === 'w' ? val : -val;
+        }
+      }
+      return score;
+    }
+
+    function minimax(game, depth, alpha, beta, isMaximizing) {
+      if (depth === 0 || game.game_over()) {
+        if (game.in_checkmate()) return isMaximizing ? -99999 : 99999;
+        return evaluateBoard(game);
+      }
+
+      const moves = game.moves();
+      if (isMaximizing) {
+        let maxEval = -Infinity;
+        for (const m of moves) {
+          game.move(m);
+          const ev = minimax(game, depth - 1, alpha, beta, false);
+          game.undo();
+          if (ev > maxEval) maxEval = ev;
+          if (ev > alpha) alpha = ev;
+          if (beta <= alpha) break;
+        }
+        return maxEval;
+      } else {
+        let minEval = Infinity;
+        for (const m of moves) {
+          game.move(m);
+          const ev = minimax(game, depth - 1, alpha, beta, true);
+          game.undo();
+          if (ev < minEval) minEval = ev;
+          if (ev < beta) beta = ev;
+          if (beta <= alpha) break;
+        }
+        return minEval;
+      }
+    }
+
+    function performAiMove() {
+      const level = document.getElementById('ai-level').value;
+      const moves = chess.moves({ verbose: true });
+      if (moves.length === 0) return;
+
+      if (level === 'easy' && Math.random() < 0.4) {
+        chess.move(moves[Math.floor(Math.random() * moves.length)]);
+        return;
+      }
+
+      const depth = level === 'medium' ? 2 : 1;
+      let bestMove = null;
+      let bestValue = Infinity;
+      moves.sort(() => Math.random() - 0.5);
+
+      for (const m of moves) {
+        chess.move(m);
+        const val = minimax(chess, depth - 1, -Infinity, Infinity, true);
+        chess.undo();
+        if (val < bestValue) {
+          bestValue = val;
+          bestMove = m;
+        }
+      }
+      if (bestMove) chess.move(bestMove);
+    }
+
+    /**
+     * モード切り替え（AI対戦 / 2人対戦 / オンライン対戦）
+     */
+    function setGameMode(mode) {
+      if (gameMode === mode) return;
+      gameMode = mode;
+
+      const tabAi = document.getElementById('tab-ai');
+      const tabPvp = document.getElementById('tab-pvp');
+      const tabOnline = document.getElementById('tab-online');
+      const diffContainer = document.getElementById('difficulty-container');
+      const onlinePanel = document.getElementById('online-panel');
+      const btnUndo = document.getElementById('btn-undo');
+      const btnResign = document.getElementById('btn-resign');
+      const btnReset = document.getElementById('btn-reset');
+      const labelBlack = document.getElementById('label-black');
+      const labelWhite = document.getElementById('label-white');
+
+      tabAi.className = 'flex-1 py-3 text-xs sm:text-base transition-colors cursor-pointer tab-inactive';
+      tabPvp.className = 'flex-1 py-3 text-xs sm:text-base transition-colors cursor-pointer tab-inactive';
+      tabOnline.className = 'flex-1 py-3 text-xs sm:text-base transition-colors cursor-pointer tab-inactive';
+
+      if (mode === 'ai') {
+        tabAi.className = 'flex-1 py-3 text-xs sm:text-base transition-colors cursor-pointer tab-active';
+        diffContainer.classList.remove('hidden');
+        onlinePanel.classList.add('hidden');
+        btnUndo.classList.remove('hidden');
+        btnResign.classList.add('hidden');
+        btnReset.textContent = 'リセット（最初から）';
+        labelBlack.textContent = 'AI（黒）';
+        labelWhite.textContent = 'あなた（白・先手）';
+        resetGame();
+      } else if (mode === 'pvp') {
+        tabPvp.className = 'flex-1 py-3 text-xs sm:text-base transition-colors cursor-pointer tab-active';
+        diffContainer.classList.add('hidden');
+        onlinePanel.classList.add('hidden');
+        btnUndo.classList.remove('hidden');
+        btnResign.classList.add('hidden');
+        btnReset.textContent = 'リセット（最初から）';
+        labelBlack.textContent = '後手（黒）';
+        labelWhite.textContent = '先手（白）';
+        resetGame();
+      } else {
+        tabOnline.className = 'flex-1 py-3 text-xs sm:text-base transition-colors cursor-pointer tab-active';
+        diffContainer.classList.add('hidden');
+        onlinePanel.classList.remove('hidden');
+        btnUndo.classList.add('hidden');
+        btnResign.classList.remove('hidden');
+        btnReset.textContent = '再戦（盤面リセット）';
+        labelBlack.textContent = 'プレイヤー2（黒）';
+        labelWhite.textContent = 'プレイヤー1（白・先手）';
+        chess.reset();
+        selectedSquare = null;
+        renderBoard();
+        renderMoveHistory();
+        updateStatusUI();
+      }
+    }
+
+    /**
+     * オンライン対戦の降参処理
+     */
+    async function resignOnlineGame() {
+      if (gameMode !== 'online' || !roomCode || !roomData || roomData.status !== 'playing') return;
+      try {
+        const winner = playerColor === 'w' ? 'b' : 'w';
+        await updateDoc(getRoomDocRef(roomCode), {
+          status: 'resigned',
+          winner: winner,
+          resignedBy: playerColor,
+          updatedAt: Date.now()
+        });
+      } catch (err) {
+        console.error('Resign error:', err);
+        showToast('降参の送信に失敗しました。', 'error');
+      }
+    }
+
+    /**
+     * 待った（1手戻す - ローカル/AI対戦時のみ）
+     */
+    function undoMove() {
+      if (gameMode === 'online' || isAiThinking || chess.history().length === 0) return;
+      document.getElementById('gameover-modal').classList.add('hidden');
+
+      chess.undo();
+      if (gameMode === 'ai' && chess.turn() === 'b' && chess.history().length > 0) {
+        chess.undo();
+      }
+
+      selectedSquare = null;
+      renderBoard();
+      renderMoveHistory();
+      updateStatusUI();
+    }
+
+    /**
+     * リセット / 再戦
+     */
+    async function resetGame() {
+      if (isAiThinking) return;
+      document.getElementById('promotion-modal').classList.add('hidden');
+      document.getElementById('gameover-modal').classList.add('hidden');
+
+      if (gameMode === 'online' && roomCode && firebaseReady && currentUser) {
+        try {
+          chess.reset();
+          await updateDoc(getRoomDocRef(roomCode), {
+            fen: chess.fen(),
+            pgn: '',
+            status: roomData && roomData.blackUid ? 'playing' : 'waiting',
+            winner: null,
+            resignedBy: null,
+            updatedAt: Date.now()
+          });
+          showToast('盤面をリセットして再戦を開始しました。', 'success');
+        } catch (err) {
+          console.error('Reset online error:', err);
+          showToast('再戦のリセットに失敗しました。', 'error');
+        }
+        return;
+      }
+
+      chess.reset();
+      selectedSquare = null;
+      pendingPromotion = null;
+      renderBoard();
+      renderMoveHistory();
+      updateStatusUI();
+    }
+
+    // イベントリスナー登録
+    document.getElementById('tab-ai').addEventListener('click', () => setGameMode('ai'));
+    document.getElementById('tab-pvp').addEventListener('click', () => setGameMode('pvp'));
+    document.getElementById('tab-online').addEventListener('click', () => setGameMode('online'));
+    document.getElementById('ai-level').addEventListener('change', () => resetGame());
+    document.getElementById('btn-undo').addEventListener('click', () => undoMove());
+    document.getElementById('btn-resign').addEventListener('click', () => resignOnlineGame());
+    document.getElementById('btn-reset').addEventListener('click', () => resetGame());
+    document.getElementById('btn-modal-rematch').addEventListener('click', () => resetGame());
+    document.getElementById('btn-create-room').addEventListener('click', () => createOnlineRoom());
+    document.getElementById('btn-join-room').addEventListener('click', () => joinOnlineRoom());
+    document.getElementById('btn-copy-code').addEventListener('click', () => copyRoomCode());
+    document.getElementById('btn-leave-room').addEventListener('click', () => leaveOnlineRoom(true));
+    document.getElementById('toast-close').addEventListener('click', () => hideToast());
+
+    document.querySelectorAll('.promo-btn').forEach((btn) => {
+      btn.addEventListener('click', () => confirmPromotion(btn.getAttribute('data-promo')));
+    });
+
+    // 初期描画＆Firebase接続
+    renderBoard();
+    renderMoveHistory();
+    updateStatusUI();
+    initFirebase();
+  </script>
+</body>
+</html>
