@@ -2,990 +2,422 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Chess Studio - 立体チェス</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>クラシック2Dチェス</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts: Inter & Noto Sans JP -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
-  <!-- chess.js (公式ルール・合法手判定エンジン) -->
+  <!-- chess.js (公式チェスルール判定エンジン) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-  <!-- Three.js & Addons (r128) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
 
   <style>
+    /* 全体のクラシックなクリーム色背景とフォント設定 */
     body {
-      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      font-family: 'Noto Sans JP', 'Inter', sans-serif;
+      background-color: #f7f1e3;
+      color: #4a3525;
       margin: 0;
-      overflow: hidden;
-      background: radial-gradient(circle at 50% 35%, #232733 0%, #11131a 100%);
-      color: #f3f4f6;
+      min-height: 100vh;
       user-select: none;
       -webkit-tap-highlight-color: transparent;
     }
-    #canvas-container {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      z-index: 0;
+
+    /* 木枠フレーム（発光・ぼかしなし、フラットで落ち着いた立体感） */
+    .board-frame {
+      background-color: #5c3a21;
+      padding: 10px;
+      border-radius: 8px;
+      border: 2px solid #3e2615;
     }
-    canvas {
-      display: block;
+
+    /* 8x8 盤面グリッド */
+    .chess-board {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border: 1px solid #3e2615;
+    }
+
+    /* マス目共通スタイル */
+    .square {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       width: 100%;
       height: 100%;
-      outline: none;
+      cursor: pointer;
     }
-    /* カスタムスクロールバー */
-    ::-webkit-scrollbar {
-      width: 5px;
-      height: 5px;
+
+    /* ベージュ＆ブラウンのマス色 */
+    .square-light {
+      background-color: #edd9b7;
     }
-    ::-webkit-scrollbar-track {
-      background: rgba(255, 255, 255, 0.05);
-      border-radius: 9999px;
+    .square-dark {
+      background-color: #b58863;
     }
-    ::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.25);
-      border-radius: 9999px;
+
+    /* 選択中の駒のマスだけ、ぼかしや発光のないオレンジゴールド色の内側枠線を表示 */
+    .square-selected {
+      box-shadow: inset 0 0 0 4px #d97706;
     }
-    .glass-panel {
-      background: rgba(20, 23, 32, 0.78);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+    /* Unicodeチェス駒（中央に大きく、読みやすく配置） */
+    .piece {
+      font-size: clamp(1.85rem, 8.2vw, 3.6rem);
+      line-height: 1;
+      pointer-events: none;
+      color: #1c1917;
+      font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', serif;
     }
-    .btn-3d {
-      transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* アクティブなモードタブの下線 */
+    .tab-active {
+      color: #4a3525;
+      border-bottom: 3px solid #6b4423;
+      font-weight: 700;
     }
-    .btn-3d:hover:not(:disabled) {
-      transform: translateY(-1px);
-      filter: brightness(1.1);
-    }
-    .btn-3d:active:not(:disabled) {
-      transform: translateY(1px);
+    .tab-inactive {
+      color: #8c7056;
+      border-bottom: 3px solid transparent;
     }
   </style>
 </head>
-<body>
-  <!-- 3D 描画キャンバスコンテナ -->
-  <div id="canvas-container"></div>
+<body class="flex flex-col items-center justify-center p-3 sm:p-6">
 
-  <!-- 上部ステータス＆カメラバー -->
-  <header class="fixed top-0 left-0 right-0 z-10 p-3 sm:p-4 pointer-events-none flex flex-col sm:flex-row items-center justify-between gap-2">
-    <!-- タイトル＆手番インジケーター -->
-    <div class="glass-panel rounded-2xl px-4 py-2.5 flex items-center gap-3 pointer-events-auto">
-      <div class="flex items-center gap-2">
-        <span class="text-amber-400 text-xl">♛</span>
-        <div>
-          <h1 class="text-sm sm:text-base font-bold tracking-wide text-white leading-tight">3D CHESS STUDIO</h1>
-          <p class="text-[11px] text-slate-400">立体盤面＆カスタム3D駒対応</p>
-        </div>
-      </div>
-      <div class="h-7 w-px bg-white/15 mx-1"></div>
-      <!-- 現在の手番表示 -->
-      <div id="turn-badge" class="flex items-center gap-2 px-3 py-1 rounded-xl bg-amber-100/15 border border-amber-200/30">
-        <span id="turn-dot" class="w-3 h-3 rounded-full bg-amber-100 shadow-[0_0_8px_#fef3c7]"></span>
-        <span id="turn-text" class="text-xs sm:text-sm font-bold text-amber-100">白の番 (White)</span>
-      </div>
-    </div>
+  <!-- メインコンテナ -->
+  <main class="w-full max-w-[520px] flex flex-col gap-3 sm:gap-4">
 
-    <!-- チェック / ゲーム終了バナー -->
-    <div id="status-banner" class="hidden glass-panel rounded-2xl px-5 py-2 border-amber-400/50 bg-amber-950/80 text-amber-200 font-bold text-sm sm:text-base shadow-lg pointer-events-auto animate-bounce">
-      チェック！
-    </div>
-
-    <!-- カメラ視点切り替えコントロール -->
-    <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 pointer-events-auto">
-      <span class="text-[11px] text-slate-400 pl-2 pr-1 hidden md:inline">視点:</span>
-      <button onclick="setCameraPreset('white')" id="cam-white" class="btn-3d px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/25 text-amber-200 border border-amber-400/40">
-        白側俯瞰
+    <!-- モード切り替えタブ（AI対戦 / 2人対戦） -->
+    <nav class="flex w-full border-b border-[#d6c5ab] bg-[#fcf9f2] rounded-t-xl overflow-hidden">
+      <button id="tab-ai" type="button" onclick="setGameMode('ai')" class="flex-1 py-3 text-sm sm:text-base transition-colors tab-active">
+        AI対戦
       </button>
-      <button onclick="setCameraPreset('black')" id="cam-black" class="btn-3d px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10">
-        黒側俯瞰
+      <button id="tab-pvp" type="button" onclick="setGameMode('pvp')" class="flex-1 py-3 text-sm sm:text-base transition-colors tab-inactive">
+        2人対戦
       </button>
-      <button onclick="setCameraPreset('side')" id="cam-side" class="btn-3d px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10">
-        斜め全景
-      </button>
-    </div>
-  </header>
+    </nav>
 
-  <!-- 左サイドパネル：獲得した駒＆対局設定 -->
-  <aside class="fixed left-3 sm:left-4 bottom-20 sm:bottom-auto sm:top-24 z-10 pointer-events-none flex flex-col gap-2.5 max-w-[240px] sm:max-w-[260px]">
-    <!-- 対局モード＆操作パネル -->
-    <div class="glass-panel rounded-2xl p-3.5 pointer-events-auto space-y-3">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-slate-300">対局モード</span>
-        <select id="game-mode" onchange="onModeChange()" class="bg-slate-800/90 text-xs text-white rounded-lg px-2.5 py-1.5 border border-white/15 focus:outline-none focus:border-amber-400">
-          <option value="ai-easy">CPU対戦 (初級)</option>
-          <option value="ai-medium" selected>CPU対戦 (中級)</option>
-          <option value="pvp">2人対戦 (ローカル)</option>
+    <!-- 難易度選択（AI対戦時のみ表示）＆ 現在の手番表示 -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+      <div id="difficulty-container" class="flex items-center gap-2">
+        <label for="ai-level" class="text-xs sm:text-sm font-bold text-[#5c3a21]">難易度</label>
+        <select id="ai-level" onchange="resetGame()" class="bg-[#fcf9f2] text-[#4a3525] text-xs sm:text-sm font-medium border border-[#b89f7d] rounded-lg px-3 py-1.5 focus:outline-none">
+          <option value="easy">初級</option>
+          <option value="medium" selected>中級</option>
         </select>
       </div>
 
-      <div class="grid grid-cols-2 gap-2">
-        <button onclick="undoMove()" id="btn-undo" class="btn-3d py-2 px-3 rounded-xl bg-slate-700/70 hover:bg-slate-600/80 text-xs font-semibold text-white border border-white/10 flex items-center justify-center gap-1">
-          <span>↩</span> 待った
-        </button>
-        <button onclick="resetGame()" class="btn-3d py-2 px-3 rounded-xl bg-amber-600/80 hover:bg-amber-500 text-xs font-semibold text-white border border-amber-400/30 flex items-center justify-center gap-1">
-          <span>↻</span> 新規対局
-        </button>
-      </div>
-
-      <!-- カスタム3Dモデル読み込みボタン -->
-      <div class="pt-1 border-t border-white/10">
-        <button onclick="toggleModelModal(true)" class="btn-3d w-full py-2 px-3 rounded-xl bg-indigo-600/40 hover:bg-indigo-500/50 text-xs font-semibold text-indigo-100 border border-indigo-400/30 flex items-center justify-center gap-1.5">
-          <span>📦</span> 3Dモデル読込 (GLB / OBJ)
-        </button>
+      <!-- 現在の手番表示バッジ -->
+      <div class="flex items-center gap-2 bg-[#fcf9f2] border border-[#d6c5ab] rounded-lg px-3 py-1.5">
+        <span id="turn-icon" class="text-base leading-none">♔</span>
+        <span id="turn-text" class="text-xs sm:text-sm font-bold text-[#4a3525]">白の番</span>
       </div>
     </div>
 
-    <!-- 獲得した駒（持ち駒表示） -->
-    <div class="glass-panel rounded-2xl p-3 pointer-events-auto hidden sm:block space-y-2">
-      <div>
-        <div class="text-[11px] text-slate-400 mb-0.5 flex justify-between">
-          <span>白が獲得した駒</span>
-          <span id="adv-white" class="text-amber-300 font-semibold"></span>
-        </div>
-        <div id="captured-by-white" class="min-h-[24px] text-base tracking-wider text-slate-200 flex flex-wrap gap-0.5">
-          <span class="text-xs text-slate-500">なし</span>
-        </div>
+    <!-- 黒側のラベルバー -->
+    <div class="flex items-center justify-between px-1">
+      <div class="inline-flex items-center gap-2 bg-[#7a6b5d] text-[#f7f1e3] text-xs font-semibold px-3 py-1 rounded-t-lg">
+        <span>♚</span>
+        <span id="label-black">AI（黒）</span>
       </div>
-      <div class="border-t border-white/10 pt-1.5">
-        <div class="text-[11px] text-slate-400 mb-0.5 flex justify-between">
-          <span>黒が獲得した駒</span>
-          <span id="adv-black" class="text-amber-300 font-semibold"></span>
-        </div>
-        <div id="captured-by-black" class="min-h-[24px] text-base tracking-wider text-amber-100 flex flex-wrap gap-0.5">
-          <span class="text-xs text-slate-500">なし</span>
-        </div>
+      <div id="check-status" class="hidden text-xs font-bold text-[#b91c1c] bg-[#fee2e2] border border-[#fca5a5] px-2.5 py-0.5 rounded-md">
+        チェック
       </div>
     </div>
-  </aside>
 
-  <!-- 右サイドパネル：棋譜 (Move History) -->
-  <aside class="fixed right-3 sm:right-4 top-24 z-10 pointer-events-none hidden lg:block w-56">
-    <div class="glass-panel rounded-2xl p-3.5 pointer-events-auto">
-      <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-white/10">
-        <span class="text-xs font-bold text-slate-300">棋譜 (Move History)</span>
-        <span id="move-count" class="text-[11px] text-slate-400">0 手</span>
-      </div>
-      <div id="move-history" class="max-h-64 overflow-y-auto space-y-1 text-xs font-mono pr-1">
-        <div class="text-slate-500 text-center py-4">駒をクリックして開始</div>
-      </div>
-    </div>
-  </aside>
+    <!-- クラシック2Dチェス盤面 -->
+    <section class="board-frame -mt-3">
+      <div id="chess-board" class="chess-board" aria-label="チェス盤"></div>
+    </section>
 
-  <!-- 下部操作ヒント -->
-  <footer class="fixed bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none w-[92%] max-w-xl">
-    <div class="glass-panel rounded-2xl px-4 py-2 text-center text-[11px] sm:text-xs text-slate-300 flex items-center justify-center gap-3">
-      <span>🖱️ <b>クリック/タップ</b>: 駒を選択・移動</span>
-      <span class="text-white/20">|</span>
-      <span>🔄 <b>ドラッグ</b>: 視点回転</span>
-      <span class="text-white/20 hidden sm:inline">|</span>
-      <span class="hidden sm:inline">🔍 <b>ホイール</b>: ズーム</span>
+    <!-- 白側のラベルバー -->
+    <div class="flex justify-end px-1 -mt-3">
+      <div class="inline-flex items-center gap-2 bg-[#4a3525] text-[#f7f1e3] text-xs font-semibold px-3 py-1 rounded-b-lg">
+        <span>♔</span>
+        <span id="label-white">あなた（白・先手）</span>
+      </div>
     </div>
-  </footer>
+
+    <!-- 操作ボタン（待った / リセット） -->
+    <div class="grid grid-cols-2 gap-3 pt-1">
+      <button id="btn-undo" type="button" onclick="undoMove()" class="bg-[#e8dcc8] hover:bg-[#ddd0b8] active:bg-[#d1c1a5] text-[#4a3525] font-bold text-sm py-3 px-4 rounded-xl border border-[#b89f7d] transition-colors cursor-pointer">
+        待った（1手戻す）
+      </button>
+      <button id="btn-reset" type="button" onclick="resetGame()" class="bg-[#6b4423] hover:bg-[#5c3a21] active:bg-[#4a2e1a] text-[#fcf9f2] font-bold text-sm py-3 px-4 rounded-xl border border-[#3e2615] transition-colors cursor-pointer">
+        リセット（最初から）
+      </button>
+    </div>
+
+  </main>
 
   <!-- ポーン昇格（プロモーション）選択モーダル -->
-  <div id="promotion-modal" class="hidden fixed inset-0 z-30 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel rounded-3xl p-6 max-w-sm w-full text-center space-y-4 border-amber-400/40">
-      <h2 class="text-lg font-bold text-amber-200">ポーンの昇格 (Promotion)</h2>
-      <p class="text-xs text-slate-300">昇格させる駒を選択してください</p>
-      <div class="grid grid-cols-2 gap-3">
-        <button onclick="selectPromotion('q')" class="btn-3d p-3 rounded-2xl bg-white/10 hover:bg-amber-500/30 border border-white/15 flex flex-col items-center gap-1">
-          <span class="text-3xl">♛</span>
-          <span class="text-xs font-bold">クイーン (Queen)</span>
+  <div id="promotion-modal" class="hidden fixed inset-0 z-30 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-[#fcf9f2] border-2 border-[#5c3a21] rounded-2xl p-5 max-w-xs w-full text-center space-y-4">
+      <h2 class="text-base font-bold text-[#4a3525]">ポーンの昇格</h2>
+      <p class="text-xs text-[#6b4e37]">昇格させる駒を選択してください。</p>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="confirmPromotion('q')" class="bg-[#edd9b7] hover:bg-[#e2c697] border border-[#b58863] rounded-xl py-2.5 flex flex-col items-center cursor-pointer">
+          <span class="piece text-3xl">♕</span>
+          <span class="text-xs font-bold text-[#4a3525] mt-1">クイーン</span>
         </button>
-        <button onclick="selectPromotion('r')" class="btn-3d p-3 rounded-2xl bg-white/10 hover:bg-amber-500/30 border border-white/15 flex flex-col items-center gap-1">
-          <span class="text-3xl">♜</span>
-          <span class="text-xs font-bold">ルーク (Rook)</span>
+        <button type="button" onclick="confirmPromotion('r')" class="bg-[#edd9b7] hover:bg-[#e2c697] border border-[#b58863] rounded-xl py-2.5 flex flex-col items-center cursor-pointer">
+          <span class="piece text-3xl">♖</span>
+          <span class="text-xs font-bold text-[#4a3525] mt-1">ルーク</span>
         </button>
-        <button onclick="selectPromotion('b')" class="btn-3d p-3 rounded-2xl bg-white/10 hover:bg-amber-500/30 border border-white/15 flex flex-col items-center gap-1">
-          <span class="text-3xl">♝</span>
-          <span class="text-xs font-bold">ビショップ (Bishop)</span>
+        <button type="button" onclick="confirmPromotion('b')" class="bg-[#edd9b7] hover:bg-[#e2c697] border border-[#b58863] rounded-xl py-2.5 flex flex-col items-center cursor-pointer">
+          <span class="piece text-3xl">♗</span>
+          <span class="text-xs font-bold text-[#4a3525] mt-1">ビショップ</span>
         </button>
-        <button onclick="selectPromotion('n')" class="btn-3d p-3 rounded-2xl bg-white/10 hover:bg-amber-500/30 border border-white/15 flex flex-col items-center gap-1">
-          <span class="text-3xl">♞</span>
-          <span class="text-xs font-bold">ナイト (Knight)</span>
+        <button type="button" onclick="confirmPromotion('n')" class="bg-[#edd9b7] hover:bg-[#e2c697] border border-[#b58863] rounded-xl py-2.5 flex flex-col items-center cursor-pointer">
+          <span class="piece text-3xl">♘</span>
+          <span class="text-xs font-bold text-[#4a3525] mt-1">ナイト</span>
         </button>
       </div>
     </div>
   </div>
 
-  <!-- 外部3Dモデル（GLB/OBJ）読み込み＆おすすめリソース案内モーダル -->
-  <div id="model-modal" class="hidden fixed inset-0 z-30 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel rounded-3xl p-5 sm:p-6 max-w-lg w-full space-y-4 border-indigo-400/40 max-h-[90vh] overflow-y-auto">
-      <div class="flex items-center justify-between border-b border-white/10 pb-3">
-        <h2 class="text-base sm:text-lg font-bold text-indigo-200 flex items-center gap-2">
-          <span>📦</span> カスタム3D駒モデル読込 (.glb / .obj)
-        </h2>
-        <button onclick="toggleModelModal(false)" class="text-slate-400 hover:text-white text-xl leading-none px-2">&times;</button>
-      </div>
-
-      <p class="text-xs text-slate-300 leading-relaxed">
-        ネットからダウンロードした3Dチェス駒データ（<code class="text-amber-300">.glb</code> / <code class="text-amber-300">.gltf</code> / <code class="text-amber-300">.obj</code>）を読み込んで、盤上の駒と入れ替えることができます。サイズと高さは自動で盤面にフィットします。
-      </p>
-
-      <!-- ファイルアップロードフォーム -->
-      <div class="bg-slate-900/70 rounded-2xl p-4 border border-white/10 space-y-3">
-        <div class="flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
-          <label class="text-xs font-bold text-slate-200">1. 置き換える駒の種類:</label>
-          <select id="custom-piece-type" class="bg-slate-800 text-xs text-white rounded-xl px-3 py-2 border border-white/15">
-            <option value="p">ポーン (Pawn)</option>
-            <option value="r">ルーク (Rook)</option>
-            <option value="n">ナイト (Knight)</option>
-            <option value="b">ビショップ (Bishop)</option>
-            <option value="q">クイーン (Queen)</option>
-            <option value="k">キング (King)</option>
-          </select>
-        </div>
-
-        <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-bold text-slate-200">2. 3Dモデルファイルを選択:</label>
-          <input type="file" id="custom-model-file" accept=".glb,.gltf,.obj" class="text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer" />
-        </div>
-
-        <div id="model-load-status" class="text-xs text-amber-300 min-h-[18px]"></div>
-
-        <div class="flex justify-end gap-2 pt-1">
-          <button onclick="resetCustomModels()" class="btn-3d px-3 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-slate-200">
-            標準の立体駒に戻す
-          </button>
-          <button onclick="applyUploadedModel()" class="btn-3d px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
-            盤面に適用する
-          </button>
-        </div>
-      </div>
-
-      <!-- 3Dモデル配布サイト情報 -->
-      <div class="bg-white/5 rounded-2xl p-3.5 border border-white/10 space-y-1.5">
-        <div class="text-xs font-bold text-amber-300">💡 無料の3Dチェス駒データ入手先（GLB / OBJ対応）</div>
-        <ul class="text-[11px] text-slate-300 space-y-1 list-disc list-inside">
-          <li><b>Poly Pizza</b> (poly.pizza) — ローポリ〜高品質な無料GLB/OBJモデル</li>
-          <li><b>Sketchfab</b> (sketchfab.com) — 「Chess Set」「Downloadable」で検索（glTF/GLB形式推奨）</li>
-          <li><b>Kenney.nl</b> (kenney.nl/assets) — Board Game Pack（CC0ライセンスのOBJ/GLB駒セット）</li>
-        </ul>
-      </div>
+  <!-- ゲーム終了結果モーダル -->
+  <div id="gameover-modal" class="hidden fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-[#fcf9f2] border-2 border-[#5c3a21] rounded-2xl p-6 max-w-xs w-full text-center space-y-4">
+      <h2 id="gameover-title" class="text-xl font-bold text-[#4a3525]">対局終了</h2>
+      <p id="gameover-message" class="text-sm font-medium text-[#6b4e37]"></p>
+      <button type="button" onclick="resetGame()" class="w-full bg-[#6b4423] hover:bg-[#5c3a21] text-[#fcf9f2] font-bold text-sm py-3 rounded-xl border border-[#3e2615] cursor-pointer">
+        もう一度対局する
+      </button>
     </div>
   </div>
-
-  <!-- メッセージトースト（alert代替） -->
-  <div id="toast-msg" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 glass-panel rounded-xl px-4 py-2 text-xs font-semibold text-amber-200 border-amber-400/40 shadow-xl"></div>
 
   <script>
     /**
-     * ============================================================================
-     * 3D CHESS STUDIO - 立体チェスゲーム (Three.js + chess.js)
-     * ============================================================================
-     * - 盤面を斜め上から見渡す立体カメラとOrbitControls
-     * - LatheGeometryとカスタム形状による重厚なスタントン様式3D駒の自動生成
-     * - GLTFLoader / OBJLoader による外部3Dモデル読み込み・自動スケーリング対応
-     * - chess.js による完全な公式チェスルール（キャスリング・アンパッサン・プロモーション・チェックメイト判定）
-     * - ミニマックス法（アルファベータ枝刈り＋駒割り・位置評価）によるCPU対戦AI
+     * クラシック2Dチェス アプリケーションロジック
+     * - 移動可能マスのヒント表示や発光（glow）エフェクトは一切使用しません。
+     * - 選択中のマスのみ、内側ボーダー（.square-selected）で明確に表示します。
      */
 
-    // --- グローバル変数 ---
-    let scene, camera, renderer, controls;
-    let raycaster, mouse;
-    let boardGroup, piecesGroup, markersGroup;
-
-    // 盤面定数
-    const SQUARE_SIZE = 1.0;
-    const BOARD_OFFSET = 3.5; // 0..7 -> -3.5..+3.5
-    const BOARD_TOP_Y = 0.2;
-
-    // ゲーム状態 (chess.js)
     const chess = new Chess();
+    let gameMode = 'ai'; // 'ai' または 'pvp'
     let selectedSquare = null;
-    let validMovesForSelected = [];
-    let pendingPromotionMove = null;
+    let pendingPromotion = null;
     let isAiThinking = false;
-    let gameOver = false;
 
-    // 3Dオブジェクト管理マップ
-    const squareMeshes = {}; // 'e4' -> Mesh
-    const pieceMeshes = {};  // 'e4' -> Group/Mesh
-    const activeAnimations = []; // 駒の移動アニメーションキュー
-    const customPieceGeometries = {}; // ユーザーが読み込んだカスタム3Dモデル { p: Object3D, ... }
-
-    // 共通マテリアル（PBR質感）
-    let whitePieceMaterial, blackPieceMaterial;
-    let lightSquareMaterial, darkSquareMaterial, frameMaterial;
-    let highlightSelectMat, highlightMoveMat, highlightCaptureMat, highlightLastMoveMat;
-
-    // 駒のUnicode記号（持ち駒表示用）
-    const PIECE_UNICODE = {
+    // 読みやすいUnicodeチェス駒の定義
+    const PIECE_SYMBOLS = {
       w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
       b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
     };
 
+    // AI評価用の駒価値
     const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
 
-    // --- 初期化処理 ---
-    window.onload = function () {
-      initThreeJS();
-      initMaterials();
-      buildChessBoard();
-      syncPiecesWithBoard(false);
-      updateUIStatus();
-      setupInteraction();
-      animate();
-    };
+    // 初期化
+    window.addEventListener('DOMContentLoaded', () => {
+      renderBoard();
+      updateStatusUI();
+    });
 
     /**
-     * Three.js シーン・カメラ・ライティング・OrbitControlsの初期化
+     * 8x8盤面と駒を描画（ヒント・発光なし、選択枠線のみ）
      */
-    function initThreeJS() {
-      const container = document.getElementById('canvas-container');
-
-      scene = new THREE.Scene();
-      scene.fog = new THREE.FogExp2(0x141720, 0.028);
-
-      // パースペクティブカメラ（斜め上から盤面全体と駒の立体感が美しく見えるアングル）
-      camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
-      camera.position.set(0, 8.2, 8.8);
-      camera.lookAt(0, 0, 0);
-
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
-      container.appendChild(renderer.domElement);
-
-      // カメラ操作（OrbitControls）：盤面の下に潜り込まないように角度制限
-      controls = new THREE.OrbitControls(camera, renderer.domElement);
-      controls.enableDamping = true;
-      controls.dampingFactor = 0.06;
-      controls.minDistance = 5.5;
-      controls.maxDistance = 18.0;
-      controls.maxPolarAngle = Math.PI / 2 - 0.12; // 盤面より少し上から見下ろす角度まで許可
-      controls.minPolarAngle = 0.15;
-      controls.target.set(0, 0.3, 0);
-
-      // ライティング設定（スタジオ照明）
-      const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.45);
-      scene.add(ambientLight);
-
-      const hemiLight = new THREE.HemisphereLight(0xfffbeb, 0x1e293b, 0.55);
-      scene.add(hemiLight);
-
-      // メインの太陽光/スポットライト（影を生成）
-      const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.15);
-      dirLight.position.set(5.5, 11.5, 6.5);
-      dirLight.castShadow = true;
-      dirLight.shadow.mapSize.width = 2048;
-      dirLight.shadow.mapSize.height = 2048;
-      dirLight.shadow.camera.near = 2;
-      dirLight.shadow.camera.far = 26;
-      const d = 6.2;
-      dirLight.shadow.camera.left = -d;
-      dirLight.shadow.camera.right = d;
-      dirLight.shadow.camera.top = d;
-      dirLight.shadow.camera.bottom = -d;
-      dirLight.shadow.bias = -0.0005;
-      scene.add(dirLight);
-
-      // 反対側からのリムライト（黒駒の輪郭を際立たせる）
-      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
-      rimLight.position.set(-6, 7, -7);
-      scene.add(rimLight);
-
-      boardGroup = new THREE.Group();
-      piecesGroup = new THREE.Group();
-      markersGroup = new THREE.Group();
-      scene.add(boardGroup);
-      scene.add(piecesGroup);
-      scene.add(markersGroup);
-
-      raycaster = new THREE.Raycaster();
-      mouse = new THREE.Vector2();
-
-      window.addEventListener('resize', onWindowResize);
-    }
-
-    /**
-     * 盤面と駒のPBRマテリアル初期化
-     */
-    function initMaterials() {
-      // 白駒：温かみのある象牙・ツゲ材風
-      whitePieceMaterial = new THREE.MeshStandardMaterial({
-        color: 0xf5ebd6,
-        roughness: 0.28,
-        metalness: 0.05
-      });
-
-      // 黒駒：重厚な黒檀（エボニー）・オブシディアン風
-      blackPieceMaterial = new THREE.MeshStandardMaterial({
-        color: 0x262932,
-        roughness: 0.26,
-        metalness: 0.14
-      });
-
-      // 盤面マス（白マス・黒マス）
-      lightSquareMaterial = new THREE.MeshStandardMaterial({
-        color: 0xe7d5b8,
-        roughness: 0.42,
-        metalness: 0.04
-      });
-
-      darkSquareMaterial = new THREE.MeshStandardMaterial({
-        color: 0x6b442a,
-        roughness: 0.45,
-        metalness: 0.06
-      });
-
-      // 外枠（ウォールナット材風）
-      frameMaterial = new THREE.MeshStandardMaterial({
-        color: 0x3b2314,
-        roughness: 0.38,
-        metalness: 0.08
-      });
-
-      // ハイライト用マテリアル
-      highlightSelectMat = new THREE.MeshBasicMaterial({
-        color: 0xfbbf24,
-        transparent: true,
-        opacity: 0.55
-      });
-      highlightMoveMat = new THREE.MeshBasicMaterial({
-        color: 0x34d399,
-        transparent: true,
-        opacity: 0.75
-      });
-      highlightCaptureMat = new THREE.MeshBasicMaterial({
-        color: 0xf87171,
-        transparent: true,
-        opacity: 0.8
-      });
-      highlightLastMoveMat = new THREE.MeshBasicMaterial({
-        color: 0x60a5fa,
-        transparent: true,
-        opacity: 0.32
-      });
-    }
-
-    /**
-     * 3Dチェス盤（8x8マス＋木製フレーム＋座標ラベル）の構築
-     */
-    function buildChessBoard() {
-      // 台座ベース
-      const baseGeo = new THREE.BoxGeometry(9.2, 0.36, 9.2);
-      const baseMesh = new THREE.Mesh(baseGeo, frameMaterial);
-      baseMesh.position.y = 0.0;
-      baseMesh.receiveShadow = true;
-      baseMesh.castShadow = true;
-      boardGroup.add(baseMesh);
-
-      // 内側の装飾縁取り
-      const innerRimGeo = new THREE.BoxGeometry(8.16, 0.38, 8.16);
-      const innerRimMat = new THREE.MeshStandardMaterial({ color: 0xc89d66, roughness: 0.35, metalness: 0.25 });
-      const innerRim = new THREE.Mesh(innerRimGeo, innerRimMat);
-      innerRim.position.y = 0.005;
-      innerRim.receiveShadow = true;
-      boardGroup.add(innerRim);
-
-      // 64マスの生成
-      const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-      const squareGeo = new THREE.BoxGeometry(SQUARE_SIZE, 0.08, SQUARE_SIZE);
-
-      for (let rank = 0; rank < 8; rank++) {
-        for (let file = 0; file < 8; file++) {
-          const isLight = (rank + file) % 2 === 0;
-          const mat = isLight ? lightSquareMaterial : darkSquareMaterial;
-          const sqMesh = new THREE.Mesh(squareGeo, mat);
-
-          const x = (file - BOARD_OFFSET) * SQUARE_SIZE;
-          const z = (rank - BOARD_OFFSET) * SQUARE_SIZE;
-          sqMesh.position.set(x, BOARD_TOP_Y - 0.04, z);
-          sqMesh.receiveShadow = true;
-
-          // chess.js のマス名 ('a8' .. 'h1')
-          const squareName = files[file] + (8 - rank);
-          sqMesh.userData = { type: 'square', square: squareName };
-
-          boardGroup.add(sqMesh);
-          squareMeshes[squareName] = sqMesh;
-        }
-      }
-
-      // 座標ラベル（A-H, 1-8）をテクスチャ生成して配置
-      addBoardCoordinates();
-    }
-
-    /**
-     * 盤面の枠に A〜H / 1〜8 の刻印風ラベルを追加
-     */
-    function addBoardCoordinates() {
-      const files = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-      const ranks = ['8', '7', '6', '5', '4', '3', '2', '1'];
-
-      function createLabelPlane(text) {
-        const canvas = document.createElement('canvas');
-        canvas.width = 64;
-        canvas.height = 64;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#e5c494';
-        ctx.font = 'bold 34px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, 32, 32);
-
-        const tex = new THREE.CanvasTexture(canvas);
-        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85 });
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), mat);
-        mesh.rotation.x = -Math.PI / 2;
-        return mesh;
-      }
-
-      for (let i = 0; i < 8; i++) {
-        const pos = (i - BOARD_OFFSET) * SQUARE_SIZE;
-        // 手前・奥のファイル表記 (A-H)
-        const fBottom = createLabelPlane(files[i]);
-        fBottom.position.set(pos, 0.19, 4.32);
-        boardGroup.add(fBottom);
-
-        const fTop = createLabelPlane(files[i]);
-        fTop.position.set(pos, 0.19, -4.32);
-        fTop.rotation.z = Math.PI;
-        boardGroup.add(fTop);
-
-        // 左右のランク表記 (1-8)
-        const rLeft = createLabelPlane(ranks[i]);
-        rLeft.position.set(-4.32, 0.19, pos);
-        boardGroup.add(rLeft);
-
-        const rRight = createLabelPlane(ranks[i]);
-        rRight.position.set(4.32, 0.19, pos);
-        rRight.rotation.z = Math.PI;
-        boardGroup.add(rRight);
-      }
-    }
-
-    /**
-     * ------------------------------------------------------------------------
-     * プロシージャル3Dチェス駒ビルダー（スタントン様式・立体造形）
-     * ------------------------------------------------------------------------
-     */
-    function createPieceMesh(type, color) {
-      const material = color === 'w' ? whitePieceMaterial : blackPieceMaterial;
-
-      // ユーザーがカスタム3Dモデルをアップロード済みの場合はそちらを複製して使用
-      if (customPieceGeometries[type]) {
-        const clone = customPieceGeometries[type].clone();
-        clone.traverse((child) => {
-          if (child.isMesh) {
-            child.material = material;
-            child.castShadow = true;
-            child.receiveShadow = true;
-          }
-        });
-        // 黒駒の場合は180度回転させて正面を向ける
-        if (color === 'b') {
-          clone.rotation.y = Math.PI;
-        }
-        return clone;
-      }
-
-      const group = new THREE.Group();
-
-      // 共通の旋盤（Lathe）プロフィール生成ヘルパー
-      const makeLathe = (points, segments = 32) => {
-        const vecs = points.map(([r, y]) => new THREE.Vector2(r, y));
-        const geo = new THREE.LatheGeometry(vecs, segments);
-        geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(geo, material);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        return mesh;
-      };
-
-      if (type === 'p') {
-        // ポーン (Pawn)
-        const body = makeLathe([
-          [0.0, 0.0], [0.34, 0.0], [0.34, 0.08], [0.28, 0.14],
-          [0.24, 0.22], [0.15, 0.48], [0.12, 0.62], [0.20, 0.66],
-          [0.14, 0.70], [0.0, 0.70]
-        ]);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 24, 18), material);
-        head.position.y = 0.84;
-        head.castShadow = true;
-        head.receiveShadow = true;
-        group.add(body, head);
-
-      } else if (type === 'r') {
-        // ルーク (Rook)
-        const body = makeLathe([
-          [0.0, 0.0], [0.38, 0.0], [0.38, 0.10], [0.31, 0.18],
-          [0.26, 0.26], [0.20, 0.72], [0.28, 0.80], [0.28, 0.98],
-          [0.21, 0.98], [0.21, 0.88], [0.0, 0.88]
-        ]);
-        group.add(body);
-
-        // 城壁の凹凸（胸壁・クレネル）を6つ配置
-        const battlementGeo = new THREE.BoxGeometry(0.11, 0.11, 0.09);
-        for (let i = 0; i < 6; i++) {
-          const angle = (i * Math.PI) / 3;
-          const bMesh = new THREE.Mesh(battlementGeo, material);
-          bMesh.position.set(Math.cos(angle) * 0.23, 1.02, Math.sin(angle) * 0.23);
-          bMesh.rotation.y = -angle;
-          bMesh.castShadow = true;
-          group.add(bMesh);
-        }
-
-      } else if (type === 'b') {
-        // ビショップ (Bishop)
-        const body = makeLathe([
-          [0.0, 0.0], [0.38, 0.0], [0.38, 0.10], [0.30, 0.18],
-          [0.25, 0.28], [0.16, 0.74], [0.23, 0.80], [0.15, 0.85],
-          [0.21, 0.98], [0.18, 1.12], [0.07, 1.22], [0.0, 1.24]
-        ]);
-        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), material);
-        finial.position.y = 1.28;
-        finial.castShadow = true;
-        group.add(body, finial);
-
-      } else if (type === 'n') {
-        // ナイト (Knight - 馬の頭の立体シルエット)
-        const base = makeLathe([
-          [0.0, 0.0], [0.38, 0.0], [0.38, 0.10], [0.30, 0.18],
-          [0.27, 0.28], [0.0, 0.28]
-        ]);
-        group.add(base);
-
-        // 馬の首・頭部・たてがみをExtrudeGeometryで立体造形
-        const shape = new THREE.Shape();
-        shape.moveTo(-0.18, 0.25);
-        shape.lineTo(0.18, 0.25);
-        shape.quadraticCurveTo(0.22, 0.55, 0.12, 0.76);
-        shape.lineTo(0.28, 0.84); // 鼻先
-        shape.lineTo(0.25, 0.94);
-        shape.lineTo(0.08, 1.04); // 額
-        shape.lineTo(0.06, 1.16); // 耳
-        shape.lineTo(-0.02, 1.08);
-        shape.quadraticCurveTo(-0.22, 0.95, -0.22, 0.62);
-        shape.quadraticCurveTo(-0.22, 0.40, -0.18, 0.25);
-
-        const extrudeSettings = {
-          steps: 2,
-          depth: 0.20,
-          bevelEnabled: true,
-          bevelThickness: 0.04,
-          bevelSize: 0.035,
-          bevelSegments: 3
-        };
-        const headGeo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-        headGeo.translate(0, 0, -0.10);
-        headGeo.computeVertexNormals();
-
-        const headMesh = new THREE.Mesh(headGeo, material);
-        // 盤面正面（Z方向）を向くように回転
-        headMesh.rotation.y = color === 'w' ? Math.PI / 2 : -Math.PI / 2;
-        headMesh.castShadow = true;
-        headMesh.receiveShadow = true;
-        group.add(headMesh);
-
-      } else if (type === 'q') {
-        // クイーン (Queen)
-        const body = makeLathe([
-          [0.0, 0.0], [0.41, 0.0], [0.41, 0.11], [0.33, 0.20],
-          [0.27, 0.30], [0.16, 0.95], [0.25, 1.02], [0.17, 1.08],
-          [0.24, 1.25], [0.14, 1.28], [0.0, 1.32]
-        ]);
-        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 14), material);
-        orb.position.y = 1.36;
-        orb.castShadow = true;
-        group.add(body, orb);
-
-        // 王冠の小さな珠飾り
-        const beadGeo = new THREE.SphereGeometry(0.032, 10, 10);
-        for (let i = 0; i < 8; i++) {
-          const a = (i * Math.PI) / 4;
-          const bead = new THREE.Mesh(beadGeo, material);
-          bead.position.set(Math.cos(a) * 0.22, 1.27, Math.sin(a) * 0.22);
-          group.add(bead);
-        }
-
-      } else if (type === 'k') {
-        // キング (King)
-        const body = makeLathe([
-          [0.0, 0.0], [0.43, 0.0], [0.43, 0.12], [0.35, 0.22],
-          [0.28, 0.32], [0.17, 1.05], [0.27, 1.12], [0.18, 1.18],
-          [0.25, 1.36], [0.0, 1.38]
-        ]);
-        group.add(body);
-
-        // 頂上の十字架（クロス）
-        const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.24, 0.065), material);
-        crossV.position.y = 1.49;
-        crossV.castShadow = true;
-        const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.065), material);
-        crossH.position.y = 1.51;
-        crossH.castShadow = true;
-        group.add(crossV, crossH);
-      }
-
-      return group;
-    }
-
-    /**
-     * マス名 ('e4') から 3Dワールド座標 (THREE.Vector3) を算出
-     */
-    function squareToWorldPos(square) {
-      const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-      const fileIdx = files.indexOf(square[0]);
-      const rankIdx = 8 - parseInt(square[1], 10);
-      return new THREE.Vector3(
-        (fileIdx - BOARD_OFFSET) * SQUARE_SIZE,
-        BOARD_TOP_Y,
-        (rankIdx - BOARD_OFFSET) * SQUARE_SIZE
-      );
-    }
-
-    /**
-     * chess.js の現在の盤面状態と3D駒メッシュを同期
-     */
-    function syncPiecesWithBoard(animateLastMove = true, lastMoveObj = null) {
-      // 既存の駒を一旦クリア
-      while (piecesGroup.children.length > 0) {
-        piecesGroup.remove(piecesGroup.children[0]);
-      }
-      for (const key in pieceMeshes) delete pieceMeshes[key];
+    function renderBoard() {
+      const boardEl = document.getElementById('chess-board');
+      boardEl.innerHTML = '';
 
       const board = chess.board();
       const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
-      for (let r = 0; r < 8; r++) {
-        for (let f = 0; f < 8; f++) {
-          const cell = board[r][f];
-          if (!cell) continue;
+      for (let rankIdx = 0; rankIdx < 8; rankIdx++) {
+        for (let fileIdx = 0; fileIdx < 8; fileIdx++) {
+          const squareName = files[fileIdx] + (8 - rankIdx);
+          const isLight = (rankIdx + fileIdx) % 2 === 0;
+          const cell = board[rankIdx][fileIdx];
 
-          const sq = files[f] + (8 - r);
-          const mesh = createPieceMesh(cell.type, cell.color);
-          const targetPos = squareToWorldPos(sq);
+          const sqDiv = document.createElement('div');
+          sqDiv.className = `square ${isLight ? 'square-light' : 'square-dark'}`;
 
-          mesh.position.copy(targetPos);
-          mesh.userData = { type: 'piece', square: sq, color: cell.color, pieceType: cell.type };
-
-          piecesGroup.add(mesh);
-          pieceMeshes[sq] = mesh;
-
-          // 直前の移動駒なら滑らかな放物線アニメーションを適用
-          if (animateLastMove && lastMoveObj && lastMoveObj.to === sq) {
-            const startPos = squareToWorldPos(lastMoveObj.from);
-            mesh.position.copy(startPos);
-            activeAnimations.push({
-              mesh,
-              startPos,
-              endPos: targetPos,
-              progress: 0,
-              duration: 0.28
-            });
+          // 選択中の駒のマスだけ、はっきりした内側ボーダーを表示
+          if (selectedSquare === squareName) {
+            sqDiv.classList.add('square-selected');
           }
+
+          sqDiv.setAttribute('data-square', squareName);
+          sqDiv.addEventListener('click', () => handleSquareClick(squareName));
+
+          if (cell) {
+            const pieceSpan = document.createElement('span');
+            pieceSpan.className = 'piece';
+            pieceSpan.textContent = PIECE_SYMBOLS[cell.color][cell.type];
+            sqDiv.appendChild(pieceSpan);
+          }
+
+          boardEl.appendChild(sqDiv);
         }
       }
-
-      updateSquareHighlights();
-    }
-
-    /**
-     * マスのハイライト（選択中・移動可能マス・直前の手）の描画更新
-     */
-    function updateSquareHighlights() {
-      while (markersGroup.children.length > 0) {
-        markersGroup.remove(markersGroup.children[0]);
-      }
-
-      // 1. 直前の手のハイライト
-      const history = chess.history({ verbose: true });
-      if (history.length > 0) {
-        const last = history[history.length - 1];
-        [last.from, last.to].forEach((sq) => {
-          const pos = squareToWorldPos(sq);
-          const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.92), highlightLastMoveMat);
-          plane.rotation.x = -Math.PI / 2;
-          plane.position.set(pos.x, BOARD_TOP_Y + 0.004, pos.z);
-          markersGroup.add(plane);
-        });
-      }
-
-      // 2. 選択中の駒のハイライト
-      if (selectedSquare) {
-        const pos = squareToWorldPos(selectedSquare);
-        const selRing = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.45, 32), highlightSelectMat);
-        selRing.rotation.x = -Math.PI / 2;
-        selRing.position.set(pos.x, BOARD_TOP_Y + 0.008, pos.z);
-        markersGroup.add(selRing);
-      }
-
-      // 3. 合法手の移動先マーカー
-      validMovesForSelected.forEach((move) => {
-        const pos = squareToWorldPos(move.to);
-        const isCapture = Boolean(move.captured) || move.flags.includes('e');
-
-        if (isCapture) {
-          // 敵駒を取れるマスは赤いターゲットリング
-          const capRing = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.46, 32), highlightCaptureMat);
-          capRing.rotation.x = -Math.PI / 2;
-          capRing.position.set(pos.x, BOARD_TOP_Y + 0.01, pos.z);
-          markersGroup.add(capRing);
-        } else {
-          // 通常の移動先は緑のガイドディスク
-          const dot = new THREE.Mesh(new THREE.CircleGeometry(0.16, 24), highlightMoveMat);
-          dot.rotation.x = -Math.PI / 2;
-          dot.position.set(pos.x, BOARD_TOP_Y + 0.01, pos.z);
-          markersGroup.add(dot);
-        }
-      });
-    }
-
-    /**
-     * ------------------------------------------------------------------------
-     * ポインター操作（クリック・タップによる駒選択＆移動）
-     * ------------------------------------------------------------------------
-     */
-    function setupInteraction() {
-      const domElem = renderer.domElement;
-      let pointerDownPos = { x: 0, y: 0 };
-
-      domElem.addEventListener('pointerdown', (e) => {
-        pointerDownPos = { x: e.clientX, y: e.clientY };
-      });
-
-      domElem.addEventListener('pointerup', (e) => {
-        // カメラ回転ドラッグと区別するため、移動距離が小さい場合のみクリック判定
-        const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-        if (dist > 6) return;
-
-        if (gameOver || isAiThinking) return;
-        const mode = document.getElementById('game-mode').value;
-        if (mode.startsWith('ai') && chess.turn() === 'b') return;
-
-        const rect = domElem.getBoundingClientRect();
-        mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-        raycaster.setFromCamera(mouse, camera);
-
-        // 駒と盤面マスを対象にレイキャスト
-        const targets = [...piecesGroup.children, ...boardGroup.children];
-        const intersects = raycaster.intersectObjects(targets, true);
-
-        if (intersects.length > 0) {
-          // 親グループを辿って square 情報を取得
-          let obj = intersects[0].object;
-          while (obj && !obj.userData?.square) {
-            obj = obj.parent;
-          }
-          if (obj && obj.userData.square) {
-            handleSquareClick(obj.userData.square);
-          }
-        } else {
-          selectedSquare = null;
-          validMovesForSelected = [];
-          updateSquareHighlights();
-        }
-      });
     }
 
     /**
      * マスがクリックされたときの処理
      */
-    function handleSquareClick(square) {
-      // 既に選択中の駒があり、クリック先が合法手に含まれる場合 -> 移動実行
+    function handleSquareClick(squareName) {
+      if (chess.game_over() || isAiThinking) return;
+      if (gameMode === 'ai' && chess.turn() === 'b') return;
+
+      const clickedPiece = chess.get(squareName);
+
+      // すでに駒を選択している場合
       if (selectedSquare) {
-        const chosenMove = validMovesForSelected.find((m) => m.to === square);
-        if (chosenMove) {
-          // ポーンのプロモーション判定
-          if (chosenMove.flags.includes('p')) {
-            pendingPromotionMove = { from: selectedSquare, to: square };
+        // 同じマスを再クリックしたら選択解除
+        if (selectedSquare === squareName) {
+          selectedSquare = null;
+          renderBoard();
+          return;
+        }
+
+        // 自分の別の駒をクリックしたら選択を切り替え
+        if (clickedPiece && clickedPiece.color === chess.turn()) {
+          selectedSquare = squareName;
+          renderBoard();
+          return;
+        }
+
+        // 移動が合法かチェック
+        const legalMoves = chess.moves({ square: selectedSquare, verbose: true });
+        const targetMove = legalMoves.find((m) => m.to === squareName);
+
+        if (targetMove) {
+          // ポーン昇格（プロモーション）判定
+          if (targetMove.flags.includes('p')) {
+            pendingPromotion = { from: selectedSquare, to: squareName };
             document.getElementById('promotion-modal').classList.remove('hidden');
             return;
           }
-          executeMove({ from: selectedSquare, to: square });
-          return;
+          executeMove({ from: selectedSquare, to: squareName });
+        } else {
+          // 非合法なマスをクリックした場合は選択解除
+          selectedSquare = null;
+          renderBoard();
         }
+        return;
       }
 
-      // 自分の手番の駒をクリックした場合 -> 選択状態にする
-      const piece = chess.get(square);
-      if (piece && piece.color === chess.turn()) {
-        selectedSquare = square;
-        validMovesForSelected = chess.moves({ square, verbose: true });
-        updateSquareHighlights();
-      } else {
-        selectedSquare = null;
-        validMovesForSelected = [];
-        updateSquareHighlights();
+      // 何も選択していない場合、自分の手番の駒なら選択する
+      if (clickedPiece && clickedPiece.color === chess.turn()) {
+        selectedSquare = squareName;
+        renderBoard();
       }
     }
 
     /**
-     * プロモーションの駒選択確定
+     * ポーン昇格の駒決定
      */
-    function selectPromotion(promoPiece) {
+    function confirmPromotion(pieceType) {
       document.getElementById('promotion-modal').classList.add('hidden');
-      if (!pendingPromotionMove) return;
-      const moveObj = { ...pendingPromotionMove, promotion: promoPiece };
-      pendingPromotionMove = null;
+      if (!pendingPromotion) return;
+
+      const moveObj = {
+        from: pendingPromotion.from,
+        to: pendingPromotion.to,
+        promotion: pieceType
+      };
+      pendingPromotion = null;
       executeMove(moveObj);
     }
 
     /**
-     * 指し手の実行と画面更新、AIターンのトリガー
+     * 指し手の実行とAI手番のトリガー
      */
-    function executeMove(moveInput) {
-      const moveResult = chess.move(moveInput);
-      if (!moveResult) return;
+    function executeMove(moveObj) {
+      const result = chess.move(moveObj);
+      if (!result) return;
 
       selectedSquare = null;
-      validMovesForSelected = [];
-      syncPiecesWithBoard(true, moveResult);
-      updateUIStatus();
+      renderBoard();
+      updateStatusUI();
 
-      // CPU対戦モードかつ黒の番ならAIに思考させる
-      const mode = document.getElementById('game-mode').value;
-      if (!chess.game_over() && mode.startsWith('ai') && chess.turn() === 'b') {
+      // AI対戦モードで黒の番かつゲーム未終了ならAIを動かす
+      if (gameMode === 'ai' && !chess.game_over() && chess.turn() === 'b') {
         isAiThinking = true;
-        updateUIStatus();
+        updateStatusUI();
         setTimeout(() => {
-          performAiMove(mode === 'ai-medium' ? 2 : 1);
+          performAiMove();
           isAiThinking = false;
-          updateUIStatus();
-        }, 380);
+          renderBoard();
+          updateStatusUI();
+        }, 320);
       }
     }
 
     /**
-     * ------------------------------------------------------------------------
-     * シンプル＆高速なチェスAI（ミニマックス＋アルファベータ枝刈り）
-     * ------------------------------------------------------------------------
+     * 手番・チェック・終了モーダルのUI更新
+     */
+    function updateStatusUI() {
+      const turn = chess.turn();
+      const turnIcon = document.getElementById('turn-icon');
+      const turnText = document.getElementById('turn-text');
+      const checkStatus = document.getElementById('check-status');
+
+      if (turn === 'w') {
+        turnIcon.textContent = '♔';
+        turnText.textContent = '白の番';
+      } else {
+        turnIcon.textContent = '♚';
+        turnText.textContent = isAiThinking ? '黒の番（思考中...）' : '黒の番';
+      }
+
+      // チェック表示
+      if (chess.in_check() && !chess.game_over()) {
+        checkStatus.classList.remove('hidden');
+      } else {
+        checkStatus.classList.add('hidden');
+      }
+
+      // 終了判定とモーダル表示
+      if (chess.game_over()) {
+        const modal = document.getElementById('gameover-modal');
+        const titleEl = document.getElementById('gameover-title');
+        const msgEl = document.getElementById('gameover-message');
+
+        if (chess.in_checkmate()) {
+          const winner = turn === 'w' ? '黒' : '白';
+          titleEl.textContent = 'チェックメイト';
+          msgEl.textContent = `${winner} の勝利です！`;
+        } else if (chess.in_stalemate()) {
+          titleEl.textContent = 'ステイルメイト';
+          msgEl.textContent = '合法手がないため引き分けです。';
+        } else if (chess.in_draw() || chess.in_threefold_repetition() || chess.insufficient_material()) {
+          titleEl.textContent = '引き分け';
+          msgEl.textContent = '対局は引き分けで終了しました。';
+        }
+        modal.classList.remove('hidden');
+      }
+    }
+
+    /**
+     * 盤面評価関数（AI用：駒の価値＋中央支配ボーナス）
      */
     function evaluateBoard(game) {
       const board = game.board();
-      let total = 0;
+      let score = 0;
       for (let r = 0; r < 8; r++) {
         for (let f = 0; f < 8; f++) {
           const p = board[r][f];
           if (!p) continue;
-          // 中央支配ボーナスを少し加算
           const centerBonus = (3.5 - Math.abs(3.5 - r)) * 4 + (3.5 - Math.abs(3.5 - f)) * 4;
           const val = PIECE_VALUES[p.type] + centerBonus;
-          total += p.color === 'w' ? val : -val;
+          score += p.color === 'w' ? val : -val;
         }
       }
-      return total;
+      return score;
     }
 
+    /**
+     * ミニマックス法（アルファベータ枝刈り）
+     */
     function minimax(game, depth, alpha, beta, isMaximizing) {
       if (depth === 0 || game.game_over()) {
         if (game.in_checkmate()) return isMaximizing ? -99999 : 99999;
@@ -999,8 +431,8 @@
           game.move(m);
           const ev = minimax(game, depth - 1, alpha, beta, false);
           game.undo();
-          maxEval = Math.max(maxEval, ev);
-          alpha = Math.max(alpha, ev);
+          if (ev > maxEval) maxEval = ev;
+          if (ev > alpha) alpha = ev;
           if (beta <= alpha) break;
         }
         return maxEval;
@@ -1010,30 +442,33 @@
           game.move(m);
           const ev = minimax(game, depth - 1, alpha, beta, true);
           game.undo();
-          minEval = Math.min(minEval, ev);
-          beta = Math.min(beta, ev);
+          if (ev < minEval) minEval = ev;
+          if (ev < beta) beta = ev;
           if (beta <= alpha) break;
         }
         return minEval;
       }
     }
 
-    function performAiMove(depth) {
+    /**
+     * AIの着手実行（初級 / 中級）
+     */
+    function performAiMove() {
+      const level = document.getElementById('ai-level').value;
       const moves = chess.moves({ verbose: true });
       if (moves.length === 0) return;
 
-      // 初級モードはランダム要素を混ぜる
-      if (depth === 1 && Math.random() < 0.35) {
-        const rand = moves[Math.floor(Math.random() * moves.length)];
-        const res = chess.move(rand);
-        syncPiecesWithBoard(true, res);
+      // 初級はランダム要素を交えて少し柔らかく指す
+      if (level === 'easy' && Math.random() < 0.4) {
+        const randomMove = moves[Math.floor(Math.random() * moves.length)];
+        chess.move(randomMove);
         return;
       }
 
+      const depth = level === 'medium' ? 2 : 1;
       let bestMove = null;
-      let bestValue = Infinity; // 黒(AI)は評価値を最小化したい
+      let bestValue = Infinity; // 黒(AI)は評価値を最小化
 
-      // 探索順序をシャッフルして同じ展開ばかりにならないようにする
       moves.sort(() => Math.random() - 0.5);
 
       for (const m of moves) {
@@ -1047,296 +482,70 @@
       }
 
       if (bestMove) {
-        const res = chess.move(bestMove);
-        syncPiecesWithBoard(true, res);
+        chess.move(bestMove);
       }
     }
 
     /**
-     * ------------------------------------------------------------------------
-     * UI・棋譜・持ち駒・ステータス更新
-     * ------------------------------------------------------------------------
+     * モード切り替え（AI対戦 / 2人対戦）
      */
-    function updateUIStatus() {
-      const turn = chess.turn();
-      const turnDot = document.getElementById('turn-dot');
-      const turnText = document.getElementById('turn-text');
-      const banner = document.getElementById('status-banner');
+    function setGameMode(mode) {
+      if (gameMode === mode) return;
+      gameMode = mode;
 
-      if (turn === 'w') {
-        turnDot.className = 'w-3 h-3 rounded-full bg-amber-100 shadow-[0_0_8px_#fef3c7]';
-        turnText.textContent = '白の番 (White)';
-        turnText.className = 'text-xs sm:text-sm font-bold text-amber-100';
+      const tabAi = document.getElementById('tab-ai');
+      const tabPvp = document.getElementById('tab-pvp');
+      const diffContainer = document.getElementById('difficulty-container');
+      const labelBlack = document.getElementById('label-black');
+      const labelWhite = document.getElementById('label-white');
+
+      if (mode === 'ai') {
+        tabAi.className = 'flex-1 py-3 text-sm sm:text-base transition-colors tab-active';
+        tabPvp.className = 'flex-1 py-3 text-sm sm:text-base transition-colors tab-inactive';
+        diffContainer.classList.remove('hidden');
+        labelBlack.textContent = 'AI（黒）';
+        labelWhite.textContent = 'あなた（白・先手）';
       } else {
-        turnDot.className = 'w-3 h-3 rounded-full bg-slate-800 border border-slate-400';
-        turnText.textContent = isAiThinking ? '黒 (CPU思考中...)' : '黒の番 (Black)';
-        turnText.className = 'text-xs sm:text-sm font-bold text-slate-200';
+        tabAi.className = 'flex-1 py-3 text-sm sm:text-base transition-colors tab-inactive';
+        tabPvp.className = 'flex-1 py-3 text-sm sm:text-base transition-colors tab-active';
+        diffContainer.classList.add('hidden');
+        labelBlack.textContent = '後手（黒）';
+        labelWhite.textContent = '先手（白）';
       }
 
-      // ゲーム終了 / チェック判定バナー
-      banner.classList.add('hidden');
-      gameOver = false;
-
-      if (chess.in_checkmate()) {
-        gameOver = true;
-        const winner = turn === 'w' ? '黒 (Black)' : '白 (White)';
-        banner.textContent = `チェックメイト！ ${winner} の勝利！`;
-        banner.classList.remove('hidden');
-      } else if (chess.in_draw() || chess.in_stalemate() || chess.in_threefold_repetition()) {
-        gameOver = true;
-        banner.textContent = '引き分け (Draw)';
-        banner.classList.remove('hidden');
-      } else if (chess.in_check()) {
-        banner.textContent = 'チェック！ (Check)';
-        banner.classList.remove('hidden');
-      }
-
-      updateCapturedAndHistory();
-    }
-
-    function updateCapturedAndHistory() {
-      const history = chess.history({ verbose: true });
-      const capByWhite = [];
-      const capByBlack = [];
-      let scoreWhite = 0;
-      let scoreBlack = 0;
-
-      history.forEach((m) => {
-        if (m.captured) {
-          if (m.color === 'w') {
-            capByWhite.push(PIECE_UNICODE.b[m.captured]);
-            scoreWhite += PIECE_VALUES[m.captured] / 100;
-          } else {
-            capByBlack.push(PIECE_UNICODE.w[m.captured]);
-            scoreBlack += PIECE_VALUES[m.captured] / 100;
-          }
-        }
-      });
-
-      document.getElementById('captured-by-white').innerHTML =
-        capByWhite.length ? capByWhite.join('') : '<span class="text-xs text-slate-500">なし</span>';
-      document.getElementById('captured-by-black').innerHTML =
-        capByBlack.length ? capByBlack.join('') : '<span class="text-xs text-slate-500">なし</span>';
-
-      const diff = Math.round(scoreWhite - scoreBlack);
-      document.getElementById('adv-white').textContent = diff > 0 ? `+${diff}` : '';
-      document.getElementById('adv-black').textContent = diff < 0 ? `+${Math.abs(diff)}` : '';
-
-      // 棋譜リスト更新
-      const historyEl = document.getElementById('move-history');
-      document.getElementById('move-count').textContent = `${history.length} 手`;
-
-      if (history.length === 0) {
-        historyEl.innerHTML = '<div class="text-slate-500 text-center py-4">駒をクリックして開始</div>';
-        return;
-      }
-
-      let html = '';
-      for (let i = 0; i < history.length; i += 2) {
-        const moveNum = Math.floor(i / 2) + 1;
-        const wMove = history[i]?.san || '';
-        const bMove = history[i + 1]?.san || '';
-        html += `
-          <div class="flex items-center px-2 py-1 rounded bg-white/5 text-slate-200">
-            <span class="w-8 text-slate-400">${moveNum}.</span>
-            <span class="w-16 font-semibold text-amber-100">${wMove}</span>
-            <span class="w-16 font-semibold text-slate-300">${bMove}</span>
-          </div>
-        `;
-      }
-      historyEl.innerHTML = html;
-      historyEl.scrollTop = historyEl.scrollHeight;
-    }
-
-    /**
-     * ------------------------------------------------------------------------
-     * カメラ視点プリセット＆ゲーム操作
-     * ------------------------------------------------------------------------
-     */
-    function setCameraPreset(preset) {
-      const buttons = ['white', 'black', 'side'];
-      buttons.forEach((b) => {
-        const el = document.getElementById(`cam-${b}`);
-        if (b === preset) {
-          el.className = 'btn-3d px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/25 text-amber-200 border border-amber-400/40';
-        } else {
-          el.className = 'btn-3d px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10';
-        }
-      });
-
-      controls.target.set(0, 0.3, 0);
-      if (preset === 'white') {
-        camera.position.set(0, 8.2, 8.8);
-      } else if (preset === 'black') {
-        camera.position.set(0, 8.2, -8.8);
-      } else if (preset === 'side') {
-        camera.position.set(7.8, 7.6, 7.8);
-      }
-      controls.update();
-    }
-
-    function undoMove() {
-      if (isAiThinking || chess.history().length === 0) return;
-      const mode = document.getElementById('game-mode').value;
-      chess.undo();
-      // CPU対戦時は自分の手番まで2手戻す
-      if (mode.startsWith('ai') && chess.turn() === 'b' && chess.history().length > 0) {
-        chess.undo();
-      }
-      selectedSquare = null;
-      validMovesForSelected = [];
-      syncPiecesWithBoard(false);
-      updateUIStatus();
-      showToast('1手戻しました');
-    }
-
-    function resetGame() {
-      if (isAiThinking) return;
-      chess.reset();
-      selectedSquare = null;
-      validMovesForSelected = [];
-      syncPiecesWithBoard(false);
-      updateUIStatus();
-      showToast('新しい対局を開始しました');
-    }
-
-    function onModeChange() {
       resetGame();
     }
 
     /**
-     * ------------------------------------------------------------------------
-     * カスタム3Dモデル（GLB / GLTF / OBJ）読み込み＆自動正規化
-     * ------------------------------------------------------------------------
+     * 待った（1手戻す）
      */
-    function toggleModelModal(show) {
-      const modal = document.getElementById('model-modal');
-      if (show) {
-        modal.classList.remove('hidden');
-      } else {
-        modal.classList.add('hidden');
-      }
-    }
+    function undoMove() {
+      if (isAiThinking || chess.history().length === 0) return;
+      document.getElementById('gameover-modal').classList.add('hidden');
 
-    function applyUploadedModel() {
-      const fileInput = document.getElementById('custom-model-file');
-      const pieceType = document.getElementById('custom-piece-type').value;
-      const statusEl = document.getElementById('model-load-status');
-
-      if (!fileInput.files || fileInput.files.length === 0) {
-        statusEl.textContent = '※ ファイルを選択してください (.glb / .gltf / .obj)';
-        return;
+      chess.undo();
+      // AI対戦時に黒の番で戻した場合は自分の手番まで戻す
+      if (gameMode === 'ai' && chess.turn() === 'b' && chess.history().length > 0) {
+        chess.undo();
       }
 
-      const file = fileInput.files[0];
-      const ext = file.name.split('.').pop().toLowerCase();
-      const url = URL.createObjectURL(file);
-      statusEl.textContent = '読み込み中...';
-
-      const normalizeAndStore = (rootObj) => {
-        // バウンディングボックスを計算し、盤面の1マス（幅約0.75、高さ約1.1〜1.4）に自動フィットさせる
-        const box = new THREE.Box3().setFromObject(rootObj);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-
-        const maxHoriz = Math.max(size.x, size.z) || 1;
-        const targetRadius = pieceType === 'p' ? 0.62 : 0.74;
-        const scale = targetRadius / maxHoriz;
-        rootObj.scale.multiplyScalar(scale);
-
-        // スケール後に再計測して底面を Y=0、XZ中心を (0,0) に配置
-        const scaledBox = new THREE.Box3().setFromObject(rootObj);
-        const center = new THREE.Vector3();
-        scaledBox.getCenter(center);
-
-        const wrapper = new THREE.Group();
-        rootObj.position.set(-center.x, -scaledBox.min.y, -center.z);
-        wrapper.add(rootObj);
-
-        customPieceGeometries[pieceType] = wrapper;
-        syncPiecesWithBoard(false);
-        URL.revokeObjectURL(url);
-
-        statusEl.textContent = `✓ 「${file.name}」を適用しました！`;
-        showToast('カスタム3Dモデルを盤面に反映しました');
-      };
-
-      if (ext === 'glb' || ext === 'gltf') {
-        const loader = new THREE.GLTFLoader();
-        loader.load(
-          url,
-          (gltf) => normalizeAndStore(gltf.scene),
-          undefined,
-          (err) => {
-            console.error(err);
-            statusEl.textContent = 'エラー: GLB/GLTFの読み込みに失敗しました。';
-          }
-        );
-      } else if (ext === 'obj') {
-        const loader = new THREE.OBJLoader();
-        loader.load(
-          url,
-          (obj) => normalizeAndStore(obj),
-          undefined,
-          (err) => {
-            console.error(err);
-            statusEl.textContent = 'エラー: OBJの読み込みに失敗しました。';
-          }
-        );
-      } else {
-        statusEl.textContent = '未対応の形式です。.glb / .gltf / .obj を選択してください。';
-      }
-    }
-
-    function resetCustomModels() {
-      for (const k in customPieceGeometries) delete customPieceGeometries[k];
-      syncPiecesWithBoard(false);
-      document.getElementById('model-load-status').textContent = '標準の立体駒にリセットしました。';
-      showToast('標準の立体駒に戻しました');
-    }
-
-    function showToast(msg) {
-      const el = document.getElementById('toast-msg');
-      el.textContent = msg;
-      el.classList.remove('hidden');
-      clearTimeout(el._timer);
-      el._timer = setTimeout(() => el.classList.add('hidden'), 2600);
+      selectedSquare = null;
+      renderBoard();
+      updateStatusUI();
     }
 
     /**
-     * ------------------------------------------------------------------------
-     * メインアニメーションループ＆リサイズ対応
-     * ------------------------------------------------------------------------
+     * リセット（最初から）
      */
-    function onWindowResize() {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    }
-
-    const clock = new THREE.Clock();
-
-    function animate() {
-      requestAnimationFrame(animate);
-      const dt = clock.getDelta();
-
-      // 駒の放物線移動アニメーション更新
-      for (let i = activeAnimations.length - 1; i >= 0; i--) {
-        const anim = activeAnimations[i];
-        anim.progress += dt / anim.duration;
-        if (anim.progress >= 1) {
-          anim.mesh.position.copy(anim.endPos);
-          activeAnimations.splice(i, 1);
-        } else {
-          // イージング + 軽く持ち上がる弧を描く動き
-          const t = 1 - Math.pow(1 - anim.progress, 3);
-          anim.mesh.position.lerpVectors(anim.startPos, anim.endPos, t);
-          anim.mesh.position.y += Math.sin(anim.progress * Math.PI) * 0.45;
-        }
-      }
-
-      controls.update();
-      renderer.render(scene, camera);
+    function resetGame() {
+      if (isAiThinking) return;
+      chess.reset();
+      selectedSquare = null;
+      pendingPromotion = null;
+      document.getElementById('promotion-modal').classList.add('hidden');
+      document.getElementById('gameover-modal').classList.add('hidden');
+      renderBoard();
+      updateStatusUI();
     }
   </script>
 </body>
