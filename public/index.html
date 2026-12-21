@@ -6,16 +6,16 @@
   <title>クラシック2Dチェス</title>
   <style>
     :root {
-      --bg-cream: #f5efe6;
-      --panel-bg: #fbf7f0;
-      --wood-dark: #6b4423;
-      --wood-mid: #8c5a2b;
-      --sq-light: #e8d5b7;
-      --sq-dark: #b58863;
-      --text-main: #2f241d;
-      --text-sub: #6b5848;
-      --accent: #2f6f4e;
-      --border: #d6c3a5;
+      --bg-cream: #f4ede2;
+      --panel-bg: #fcf9f3;
+      --wood-dark: #5c381b;
+      --wood-mid: #855327;
+      --sq-light: #ebd8b9;
+      --sq-dark: #b3835b;
+      --text-main: #2a2019;
+      --text-sub: #695646;
+      --accent: #2c6b4b;
+      --border: #d5c1a3;
       --select-gold: #d97706;
     }
 
@@ -65,7 +65,7 @@
 
     .tab-btn {
       border: 1px solid var(--border);
-      background: #efe5d5;
+      background: #efe4d2;
       color: var(--text-main);
       padding: 8px 14px;
       border-radius: 8px;
@@ -114,7 +114,7 @@
     .btn.primary {
       background: var(--accent);
       color: #fff;
-      border-color: #23553b;
+      border-color: #215239;
     }
 
     .btn.danger {
@@ -155,7 +155,7 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-weight: 700;
       letter-spacing: 0.12em;
-      background: #efe5d5;
+      background: #efe4d2;
       border: 1px solid var(--border);
       padding: 5px 10px;
       border-radius: 6px;
@@ -200,7 +200,7 @@
       background: linear-gradient(145deg, var(--wood-mid), var(--wood-dark));
       padding: 12px;
       border-radius: 12px;
-      box-shadow: 0 10px 24px rgba(47, 36, 29, 0.18);
+      box-shadow: 0 10px 24px rgba(42, 32, 25, 0.18);
       width: 100%;
       max-width: 560px;
       aspect-ratio: 1 / 1;
@@ -226,7 +226,7 @@
       cursor: pointer;
       min-width: 0;
       min-height: 0;
-      /* 光るエフェクトやアニメーションは一切なし */
+      /* 移動先ヒント・発光エフェクト・アニメーションなし */
       filter: none;
       transition: none;
     }
@@ -245,18 +245,23 @@
     }
 
     .piece-wrap {
-      width: 82%;
-      height: 82%;
+      width: 88%;
+      height: 88%;
       display: flex;
       align-items: center;
       justify-content: center;
       pointer-events: none;
     }
 
+    .piece-wrap.flipped {
+      transform: rotate(180deg);
+    }
+
     .piece-wrap svg {
       width: 100%;
       height: 100%;
       display: block;
+      overflow: visible;
     }
 
     .side-panel {
@@ -274,7 +279,7 @@
       font-weight: 700;
       padding: 10px;
       border-radius: 8px;
-      background: #efe5d5;
+      background: #efe4d2;
       color: var(--text-main);
     }
 
@@ -332,7 +337,7 @@
     .promo-btn {
       width: 64px;
       height: 64px;
-      padding: 8px;
+      padding: 7px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: #fff;
@@ -436,17 +441,61 @@
     const PIECE_VALUE = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
 
     function renderPieceSvg(color, type) {
-      const fill = color === "w" ? "#fffdf7" : "#231b16";
-      const stroke = color === "w" ? "#2f241d" : "#0e0a08";
-      const paths = {
-        p: `<circle cx="32" cy="18" r="8"/><path d="M22 48c2-9 6-15 10-18 4 3 8 9 10 18H22z"/><rect x="16" y="48" width="32" height="7" rx="2"/>`,
-        r: `<path d="M18 14h6v6h5v-6h6v6h5v-6h6v11l-4 4v19H22V29l-4-4V14z"/><rect x="15" y="48" width="34" height="7" rx="2"/>`,
-        n: `<path d="M20 48c1-12 5-20 13-25l-4-4 7-7 5 6c7 2 11 9 10 19-1 6-3 11-4 17H20z"/><rect x="16" y="48" width="32" height="7" rx="2"/>`,
-        b: `<circle cx="32" cy="13" r="4"/><path d="M32 18c-8 6-12 14-10 24l4 6h12l4-6c2-10-2-18-10-24z"/><rect x="16" y="48" width="32" height="7" rx="2"/>`,
-        q: `<circle cx="14" cy="20" r="3.5"/><circle cx="23" cy="15" r="3.5"/><circle cx="32" cy="13" r="3.5"/><circle cx="41" cy="15" r="3.5"/><circle cx="50" cy="20" r="3.5"/><path d="M16 24l6 24h20l6-24-9 11-7-15-7 15-9-11z"/><rect x="16" y="48" width="32" height="7" rx="2"/>`,
-        k: `<path d="M29 10h6v5h5v6h-5v5h-6v-5h-5v-6h5v-5z"/><path d="M20 48l2-16c0-4 4-6 10-6s10 2 10 6l2 16H20z"/><rect x="15" y="48" width="34" height="7" rx="2"/>`
+      const isWhite = color === "w";
+      const bodyFill = isWhite ? "#fffdf9" : "#2c2420";
+      const shadeFill = isWhite ? "#eadcc7" : "#181310";
+      const stroke = isWhite ? "#2b2018" : "#0b0806";
+      const detailStroke = isWhite ? "#2b2018" : "#d8c7ae";
+
+      const shapes = {
+        p: `
+          <circle cx="32" cy="18.5" r="7.5" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.4"/>
+          <path d="M25.5 26.5h13c0 4.5 2.5 8.5 6.5 13.5H19c4-5 6.5-9 6.5-13.5z" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M21.5 40h21v4.5h-21z" fill="${shadeFill}" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round"/>
+          <rect x="14.5" y="44.5" width="35" height="8" rx="3" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.4"/>
+          <line x1="17" y1="49.5" x2="47" y2="49.5" stroke="${detailStroke}" stroke-width="1.4" stroke-linecap="round"/>
+        `,
+        r: `
+          <path d="M18 13h6v5h5v-5h6v5h5v-5h6v10l-4.5 4v17.5h-23V27L18 23V13z" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="22.5" y1="26.5" x2="41.5" y2="26.5" stroke="${detailStroke}" stroke-width="1.8"/>
+          <rect x="14.5" y="44.5" width="35" height="8" rx="3" fill="${shadeFill}" stroke="${stroke}" stroke-width="2.4"/>
+          <line x1="17" y1="49.5" x2="47" y2="49.5" stroke="${detailStroke}" stroke-width="1.4" stroke-linecap="round"/>
+        `,
+        n: `
+          <path d="M21 44.5c.5-8.5 2.5-14 7.5-18.5-2.5-1.2-5-1.8-7.5-1.5-2.5.3-4.2 2.2-5.5 4.2-1.8-3.8-1-9.5 3.5-13.5l5-3.8 1.5-4.4 4.8 3.2c6.5.8 12.2 5.4 13.8 12.8 1.4 6.5-.2 13.5-2.2 21.5H21z" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>
+          <circle cx="24.5" cy="20" r="1.8" fill="${detailStroke}"/>
+          <path d="M36 16.5c3.5 4.5 5 11.5 4.5 21" fill="none" stroke="${detailStroke}" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="14.5" y="44.5" width="35" height="8" rx="3" fill="${shadeFill}" stroke="${stroke}" stroke-width="2.4"/>
+          <line x1="17" y1="49.5" x2="47" y2="49.5" stroke="${detailStroke}" stroke-width="1.4" stroke-linecap="round"/>
+        `,
+        b: `
+          <circle cx="32" cy="11.5" r="3.6" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.2"/>
+          <path d="M32 15.5c-7.5 5.2-11.5 11.5-10.5 19.2.6 4.4 2.8 7.6 4.5 9.8h12c1.7-2.2 3.9-5.4 4.5-9.8 1-7.7-3-14-10.5-19.2z" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M27.5 26.5l9 7.5M36.5 26.5l-4.5 4" stroke="${detailStroke}" stroke-width="2" stroke-linecap="round"/>
+          <rect x="14.5" y="44.5" width="35" height="8" rx="3" fill="${shadeFill}" stroke="${stroke}" stroke-width="2.4"/>
+          <line x1="17" y1="49.5" x2="47" y2="49.5" stroke="${detailStroke}" stroke-width="1.4" stroke-linecap="round"/>
+        `,
+        q: `
+          <circle cx="13.5" cy="21" r="3" fill="${bodyFill}" stroke="${stroke}" stroke-width="2"/>
+          <circle cx="22.5" cy="15.5" r="3" fill="${bodyFill}" stroke="${stroke}" stroke-width="2"/>
+          <circle cx="32" cy="12" r="3.3" fill="${bodyFill}" stroke="${stroke}" stroke-width="2"/>
+          <circle cx="41.5" cy="15.5" r="3" fill="${bodyFill}" stroke="${stroke}" stroke-width="2"/>
+          <circle cx="50.5" cy="21" r="3" fill="${bodyFill}" stroke="${stroke}" stroke-width="2"/>
+          <path d="M15.5 23.5l5.5 21h22l5.5-21-9.2 10.5L32 16l-7.3 18-9.2-10.5z" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>
+          <line x1="21" y1="41" x2="43" y2="41" stroke="${detailStroke}" stroke-width="1.8"/>
+          <rect x="14.5" y="44.5" width="35" height="8" rx="3" fill="${shadeFill}" stroke="${stroke}" stroke-width="2.4"/>
+          <line x1="17" y1="49.5" x2="47" y2="49.5" stroke="${detailStroke}" stroke-width="1.4" stroke-linecap="round"/>
+        `,
+        k: `
+          <path d="M32 7.5v11.5M26.8 12.8h10.4" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round"/>
+          <path d="M23 23.5c0-2.5 4-4.5 9-4.5s9 2 9 4.5l2.5 21h-23l2.5-21z" fill="${bodyFill}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M23.5 27.5h17M32 19.5v25" stroke="${detailStroke}" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="14.5" y="44.5" width="35" height="8" rx="3" fill="${shadeFill}" stroke="${stroke}" stroke-width="2.4"/>
+          <line x1="17" y1="49.5" x2="47" y2="49.5" stroke="${detailStroke}" stroke-width="1.4" stroke-linecap="round"/>
+        `
       };
-      return `<svg viewBox="0 0 64 64" aria-hidden="true"><g fill="${fill}" stroke="${stroke}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${paths[type] || ""}</g></svg>`;
+
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">${shapes[type] || ""}</svg>`;
     }
 
     function createInitialState() {
@@ -808,14 +857,26 @@
       onlineError.textContent = msg || "";
     }
 
+    function shouldFlipPiece(pieceColor) {
+      if (mode === "online") {
+        const myColor = onlineColor || "w";
+        return pieceColor !== myColor;
+      }
+      if (mode === "ai") {
+        return pieceColor === "b";
+      }
+      // 2人対戦：その時点の相手側（手番ではない側）を反転
+      return pieceColor !== state.turn;
+    }
+
     function render() {
-      const flip = mode === "online" && onlineColor === "b";
+      const flipBoard = mode === "online" && onlineColor === "b";
       boardEl.innerHTML = "";
 
       for (let vr = 0; vr < 8; vr++) {
         for (let vc = 0; vc < 8; vc++) {
-          const r = flip ? 7 - vr : vr;
-          const c = flip ? 7 - vc : vc;
+          const r = flipBoard ? 7 - vr : vr;
+          const c = flipBoard ? 7 - vc : vc;
           const sq = document.createElement("div");
           const isLight = (r + c) % 2 === 0;
           sq.className = `square ${isLight ? "light" : "dark"}`;
@@ -826,7 +887,7 @@
           const piece = state.board[r][c];
           if (piece) {
             const wrap = document.createElement("span");
-            wrap.className = "piece-wrap";
+            wrap.className = shouldFlipPiece(piece.color) ? "piece-wrap flipped" : "piece-wrap";
             wrap.innerHTML = renderPieceSvg(piece.color, piece.type);
             sq.appendChild(wrap);
           }
