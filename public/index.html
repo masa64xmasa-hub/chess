@@ -53,12 +53,14 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      overflow-x: auto;
     }
 
     .tabs {
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
+      flex-shrink: 0;
     }
 
     .tab-btn {
@@ -177,6 +179,7 @@
       flex-direction: column;
       align-items: center;
       gap: 10px;
+      width: 100%;
     }
 
     .player-bar {
@@ -201,11 +204,13 @@
       width: 100%;
       max-width: 560px;
       aspect-ratio: 1 / 1;
+      display: flex;
     }
 
     .board {
-      width: 100%;
-      height: 100%;
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
       display: grid;
       grid-template-columns: repeat(8, 1fr);
       grid-template-rows: repeat(8, 1fr);
@@ -219,8 +224,8 @@
       justify-content: center;
       user-select: none;
       cursor: pointer;
-      font-size: clamp(28px, 6.4vw, 52px);
-      line-height: 1;
+      min-width: 0;
+      min-height: 0;
       /* 光るエフェクトやアニメーションは一切なし */
       filter: none;
       transition: none;
@@ -239,14 +244,19 @@
       box-shadow: inset 0 0 0 4px var(--select-gold);
     }
 
-    .piece-white {
-      color: #fffdf7;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+    .piece-wrap {
+      width: 82%;
+      height: 82%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
     }
 
-    .piece-black {
-      color: #1f1916;
-      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+    .piece-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
 
     .side-panel {
@@ -320,13 +330,22 @@
     }
 
     .promo-btn {
-      font-size: 36px;
-      width: 60px;
-      height: 60px;
+      width: 64px;
+      height: 64px;
+      padding: 8px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: #fff;
       cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .promo-btn svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
   </style>
 </head>
@@ -414,12 +433,21 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script>
-    const GLYPHS = {
-      w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙" },
-      b: { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" }
-    };
-
     const PIECE_VALUE = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+    function renderPieceSvg(color, type) {
+      const fill = color === "w" ? "#fffdf7" : "#231b16";
+      const stroke = color === "w" ? "#2f241d" : "#0e0a08";
+      const paths = {
+        p: `<circle cx="32" cy="18" r="8"/><path d="M22 48c2-9 6-15 10-18 4 3 8 9 10 18H22z"/><rect x="16" y="48" width="32" height="7" rx="2"/>`,
+        r: `<path d="M18 14h6v6h5v-6h6v6h5v-6h6v11l-4 4v19H22V29l-4-4V14z"/><rect x="15" y="48" width="34" height="7" rx="2"/>`,
+        n: `<path d="M20 48c1-12 5-20 13-25l-4-4 7-7 5 6c7 2 11 9 10 19-1 6-3 11-4 17H20z"/><rect x="16" y="48" width="32" height="7" rx="2"/>`,
+        b: `<circle cx="32" cy="13" r="4"/><path d="M32 18c-8 6-12 14-10 24l4 6h12l4-6c2-10-2-18-10-24z"/><rect x="16" y="48" width="32" height="7" rx="2"/>`,
+        q: `<circle cx="14" cy="20" r="3.5"/><circle cx="23" cy="15" r="3.5"/><circle cx="32" cy="13" r="3.5"/><circle cx="41" cy="15" r="3.5"/><circle cx="50" cy="20" r="3.5"/><path d="M16 24l6 24h20l6-24-9 11-7-15-7 15-9-11z"/><rect x="16" y="48" width="32" height="7" rx="2"/>`,
+        k: `<path d="M29 10h6v5h5v6h-5v5h-6v-5h-5v-6h5v-5z"/><path d="M20 48l2-16c0-4 4-6 10-6s10 2 10 6l2 16H20z"/><rect x="15" y="48" width="34" height="7" rx="2"/>`
+      };
+      return `<svg viewBox="0 0 64 64" aria-hidden="true"><g fill="${fill}" stroke="${stroke}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${paths[type] || ""}</g></svg>`;
+    }
 
     function createInitialState() {
       const board = Array.from({ length: 8 }, () => Array(8).fill(null));
@@ -434,9 +462,9 @@
         board,
         turn: "w",
         castling: { wK: true, wQ: true, bK: true, bQ: true },
-        enPassant: null, // { r, c }
+        enPassant: null,
         history: [],
-        gameOver: null // { winner, reason }
+        gameOver: null
       };
     }
 
@@ -464,7 +492,6 @@
     }
 
     function isSquareAttacked(board, targetR, targetC, byColor) {
-      // ポーン
       const pDir = byColor === "w" ? -1 : 1;
       for (const dc of [-1, 1]) {
         const r = targetR - pDir;
@@ -474,7 +501,6 @@
           if (p && p.color === byColor && p.type === "p") return true;
         }
       }
-      // ナイト
       const knightDirs = [
         [-2, -1], [-2, 1], [-1, -2], [-1, 2],
         [1, -2], [1, 2], [2, -1], [2, 1]
@@ -487,7 +513,6 @@
           if (p && p.color === byColor && p.type === "n") return true;
         }
       }
-      // キング
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
           if (!dr && !dc) continue;
@@ -499,7 +524,6 @@
           }
         }
       }
-      // ストレート（ルーク・クイーン）
       const ortho = [[-1, 0], [1, 0], [0, -1], [0, 1]];
       for (const [dr, dc] of ortho) {
         let r = targetR + dr, c = targetC + dc;
@@ -512,7 +536,6 @@
           r += dr; c += dc;
         }
       }
-      // 斜め（ビショップ・クイーン）
       const diag = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
       for (const [dr, dc] of diag) {
         let r = targetR + dr, c = targetC + dc;
@@ -596,7 +619,6 @@
             }
           }
         }
-        // キャスリング
         const row = color === "w" ? 7 : 0;
         if (r === row && c === 4 && !isInCheck(state.board, color)) {
           const kSide = color === "w" ? state.castling.wK : state.castling.bK;
@@ -756,16 +778,14 @@
       return bestMoves[Math.floor(Math.random() * bestMoves.length)];
     }
 
-    // アプリ状態
-    let mode = "ai"; // ai | local | online
+    let mode = "ai";
     let state = createInitialState();
     let undoStack = [];
-    let selected = null; // { r, c }
-    let pendingPromotion = null; // { fromR, fromC, toR, toC }
+    let selected = null;
+    let pendingPromotion = null;
 
-    // オンライン状態
     const socket = typeof io === "function" ? io() : null;
-    let onlineColor = null; // "w" | "b"
+    let onlineColor = null;
     let onlineRoomCode = null;
     let onlineConnectedOpponent = false;
     let gameOverModalDismissed = false;
@@ -805,10 +825,10 @@
 
           const piece = state.board[r][c];
           if (piece) {
-            const span = document.createElement("span");
-            span.className = piece.color === "w" ? "piece-white" : "piece-black";
-            span.textContent = GLYPHS[piece.color][piece.type];
-            sq.appendChild(span);
+            const wrap = document.createElement("span");
+            wrap.className = "piece-wrap";
+            wrap.innerHTML = renderPieceSvg(piece.color, piece.type);
+            sq.appendChild(wrap);
           }
 
           sq.addEventListener("click", () => onSquareClick(r, c));
@@ -816,7 +836,6 @@
         }
       }
 
-      // ラベル・ボタン表示
       difficultySelect.style.display = mode === "ai" ? "" : "none";
       undoBtn.style.display = mode === "online" ? "none" : "";
       resignBtn.style.display = mode === "online" && onlineRoomCode ? "" : "none";
@@ -900,7 +919,7 @@
       for (const type of ["q", "r", "b", "n"]) {
         const btn = document.createElement("button");
         btn.className = "promo-btn";
-        btn.textContent = GLYPHS[color][type];
+        btn.innerHTML = renderPieceSvg(color, type);
         btn.addEventListener("click", () => {
           const p = pendingPromotion;
           pendingPromotion = null;
@@ -946,7 +965,6 @@
       render();
     }
 
-    // タブ切り替え
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         const nextMode = btn.dataset.mode;
@@ -1025,7 +1043,6 @@
       document.getElementById("gameOverModal").classList.remove("open");
     });
 
-    // オンライン操作
     document.getElementById("createRoomBtn").addEventListener("click", () => {
       if (!socket) {
         setOnlineError("Socket.IOサーバーに接続できません。");
@@ -1108,7 +1125,6 @@
       render();
     });
 
-    // Socket.IO 受信イベント
     if (socket) {
       socket.on("player_joined", (payload) => {
         if (payload && payload.code === onlineRoomCode) {
